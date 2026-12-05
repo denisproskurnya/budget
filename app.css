@@ -352,3 +352,58 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:#fff}
 .themes button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
 .row.pending{opacity:.55}
 .row.pending .r::after{content:"зберігається…";display:block;font-size:11px;color:var(--ink3);text-align:right}
+
+/* М3 · Цілі */
+.pchip{height:40px;padding:0 14px 0 10px;border-radius:20px;background:var(--black);color:var(--on-black);display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:600}
+.card.attn{margin-top:14px;width:100%;padding:12px 14px;display:flex;align-items:center;gap:12px;text-align:left}
+.card.attn .t{flex:1;min-width:0}.card.attn b{display:block;font-size:15px;font-weight:600}
+.card.attn small{display:block;color:var(--ink2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ringcard{margin-top:14px;padding:16px;display:flex;align-items:center;gap:18px}
+.rings{width:132px;height:132px;flex:none;transform:rotate(-90deg)}
+.ring{fill:none;stroke-width:12;stroke-linecap:round}
+.ring.bg{opacity:.16}
+.rleg{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.rleg .cap{font-size:13px;color:var(--ink2);font-weight:600}
+.rleg .ri{display:flex;align-items:center;gap:8px;font-size:14px}
+.rleg .ri .k{flex:1;color:var(--ink2)}.rleg .ri b{font-weight:650;font-variant-numeric:tabular-nums}
+.rleg .dot{width:10px;height:10px;border-radius:5px}
+.fund{margin-top:12px;padding:16px}
+.fund .fh{display:flex;gap:12px;align-items:flex-start}
+.ico.sand{background:var(--sand-bg);color:var(--sand-ink)}.ico.clay{background:var(--clay-bg);color:var(--clay-ink)}
+.fund .cap{font-size:12px;letter-spacing:.06em;color:var(--ink2);font-weight:600}
+.fund .fsum .money{font-size:32px;font-weight:650;letter-spacing:-.6px}
+.flog{margin-top:12px;border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.fl{display:flex;gap:10px;font-size:14px}.fl .t{flex:1;min-width:0;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fl b{font-weight:600}.fl b.good{color:var(--sage-ink)}
+.fbtn{display:flex;gap:8px;margin-top:12px}
+.fbtn .btn{height:44px;font-size:15px;box-shadow:none;background:var(--card2);flex:1}
+.card.goal{display:block;width:100%;text-align:left;margin-top:10px;padding:14px 16px}
+.goal .gh{display:flex;align-items:center;gap:8px;width:100%;text-align:left}
+.goal .gh b{flex:1;min-width:0;font-size:16px;font-weight:600}
+.goal .gnum{margin:8px 0 8px;font-size:15px}.goal .gnum .money:first-child{font-size:24px;font-weight:650}
+.gbar{position:relative;height:10px;border-radius:5px;background:var(--track);margin-bottom:8px;overflow:visible}
+.gbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--sand)}
+.gbar em{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--ink2)}
+.reward{margin-top:8px;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--sand-ink)}
+.streak .srow{display:flex;gap:12px;align-items:center;margin-top:10px}
+.sbig b{font-size:30px;font-weight:650;letter-spacing:-.5px}.sbig span{font-size:15px;color:var(--ink2)}
+.sdots{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;margin-top:12px}
+.sdots i{height:10px;border-radius:5px;background:var(--sage)}
+.sdots i.bad{background:var(--clay)}.sdots i.frz{background:var(--ink3)}.sdots i.off{background:var(--track)}
+.sdots i.now{background:transparent;box-shadow:inset 0 0 0 2px var(--sage)}
+.brk{margin-top:10px;display:flex;align-items:center;gap:10px;justify-content:space-between}
+.brk small{color:var(--clay-ink);font-size:13px}
+.brk .chip{flex:none}
+.rate .rwrap{position:relative;margin-top:10px}
+.rbars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end}
+.rb{display:flex;flex-direction:column;align-items:center;gap:3px}
+.rbi{height:62px;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.rbi i{width:60%;max-width:26px;border-radius:6px 6px 3px 3px;background:var(--sage)}
+.rbi i.low{background:var(--sand)}.rbi i.bad{background:var(--clay)}.rbi i.open{opacity:.55}
+.rb small{font-size:11px;color:var(--ink2)}.rb small.rv{color:var(--ink);font-weight:600}
+.tline{position:absolute;left:0;right:0;border-top:1.5px dashed var(--ink3)}
+.sel{width:100%;border:0;background:transparent;font-size:16px;color:var(--ink);appearance:none;-webkit-appearance:none;outline:none}
+.field.mini2{width:96px;height:40px;min-height:40px;padding:0 12px;border-radius:20px}
+.field.mini2 input{font-size:15px}
+.hint2.muted{color:var(--ink2)}
+.shead h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.3.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.4.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -50,6 +50,10 @@ const ICONS = {
   coins: '<ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7"/><path d="M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".9"/>',
+  flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.6-5.3 3.6-8.3 1.6 1.2 2.4 2.8 2.4 4.4 1.1-.6 1.9-1.9 2.1-3.3 2.4 1.9 4.9 4.5 4.9 7.4 0 3.5-2.7 6-6.5 6z"/>',
+  gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z"/>',
+  snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/>'
 };
@@ -369,7 +373,7 @@ function render() {
   const app = $('#app');
   if (!S.snap) return;
   const y = window.scrollY;
-  const scr = ({ plan: renderPlan, tips: renderTips, more: renderMore, ops: typeof renderOps === 'function' ? renderOps : null })[S.tab] || renderHome;
+  const scr = ({ plan: renderPlan, tips: renderTips, more: renderMore, ops: typeof renderOps === 'function' ? renderOps : null, goals: typeof renderGoals === 'function' ? renderGoals : null })[S.tab] || renderHome;
   const el = scr();
   el.append(navEl());
   app.replaceChildren(el);
@@ -392,10 +396,10 @@ function alertEl(kind, text, act, fn) {
 }
 function navEl() {
   const n = NOW(), tips = insights().filter(x => x.lvl === 'bad').length, inbox = typeof opsBadge === 'function' ? opsBadge() : 0;
-  const b = (id, label, ic, dot) => h('button', { 'aria-current': S.tab === id ? 'page' : null, 'aria-label': label + (dot ? ', ' + dot + ' важливих' : ''),
+  const b = (id, label, ic, dot) => h('button', { 'aria-current': S.tab === id || (id === 'goals' && S.tab === 'tips') ? 'page' : null, 'aria-label': label + (dot ? ', ' + dot + ' важливих' : ''),
     onclick: () => { S.tab = id; window.scrollTo(0, 0); render(); } }, icon(ic, 24), h('span', { text: label }), dot ? h('i', { class: 'dotb', 'aria-hidden': 'true' }) : null);
   return h('nav', { class: 'nav', 'aria-label': 'Розділи' },
-    h('div', { class: 'caps five' }, b('home', 'Головна', 'home'), b('ops', 'Операції', 'tray', inbox), b('plan', 'План-факт', 'chart'), b('tips', 'Поради', 'spark', tips), b('more', 'Більше', 'menu')),
+    h('div', { class: 'caps five' }, b('home', 'Головна', 'home'), b('ops', 'Операції', 'tray', inbox), b('plan', 'План-факт', 'chart'), b('goals', 'Цілі', 'target', tips), b('more', 'Більше', 'menu')),
     h('button', { class: 'fab', 'aria-label': 'Додати операцію', onclick: openAdd }, icon('plus', 26)));
 }
 function attachPeek(root) {
@@ -1035,7 +1039,7 @@ function registerSW() {
 async function demoApi(action, p) {
   await new Promise(r => setTimeout(r, 200));
   if (action === 'cash') return { ok: true, msg: 'Операцію записано в таблицю.' };
-  if (['inbox', 'split', 'tx'].includes(action)) return { ok: true, msg: action === 'split' ? 'Розділено на ' + p.parts.length + ' категорії.' : 'Збережено.' };
+  if (['inbox', 'split', 'tx', 'goal'].includes(action)) return { ok: true, msg: action === 'split' ? 'Розділено на ' + p.parts.length + ' категорії.' : 'Збережено.' };
   if (action === 'period') {
     const f = p.mode === 'month' && p.m === 11 ? 'demo/period-nov.json' : p.mode === 'ytd' ? 'demo/period-ytd.json' : null;
     if (!f) throw new ApiError('net', 'Немає зв’язку');
@@ -1053,7 +1057,9 @@ async function startDemo(q) {
   const v = q.get('demo');
   if (v === 'pair') return renderPair();
   if (v === 'lock') return renderLock();
-  if (['more', 'tips', 'plan', 'ops'].includes(v)) S.tab = v;
+  if (['more', 'tips', 'plan', 'ops', 'goals'].includes(v)) S.tab = v;
+  if (v === 'goalform') { S.tab = 'goals'; setTimeout(() => openGoalForm({ type: 'streak' }), 0); }
+  if (v === 'goaledit') { S.tab = 'goals'; setTimeout(() => openGoalForm(G().list[0]), 0); }
   if (v === 'log' || v === 'tx' || v === 'txcash') { S.tab = 'ops'; OPS.view = 'log'; }
   if (v === 'plan2') { S.tab = 'plan'; S.openGroups.add('Харчування'); S.openGroups.add('Супутні витрати'); }
   if (v === 'plannov') { S.tab = 'plan'; S.openGroups.add('Особисті витрати'); await setPeriod({ mode: 'month', y: 2026, m: 11 }); }
