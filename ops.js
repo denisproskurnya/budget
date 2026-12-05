@@ -41,9 +41,8 @@ const showMinor = m => NF2.format(m / 100).replace(/,00$/, '');
 
 /* Виклик дії з телефона: одразу в таблицю, з індикатором і зрозумілою помилкою. */
 async function edit(action, payload, okMsg) {
-  if (S.busyEdit) return false;
+  if (S.busyEdit) { toast('Зачекай: попередня зміна ще зберігається.'); return false; }
   S.busyEdit = true;
-  const t = document.querySelector('.sheet .go'); if (t) t.classList.add('loading');
   try {
     const j = await api(action, payload);
     applySnap(j); await persist();
@@ -57,10 +56,25 @@ async function edit(action, payload, okMsg) {
     if (e.code === 'stale') refresh(true);
     return false;
   } finally {
-    S.busyEdit = false; if (t) t.classList.remove('loading');
+    S.busyEdit = false;
     S.keepScroll = true; render();
   }
 }
+/** Зберегти у фоні: аркуш закривається одразу, рядок позначається «зберігається…», результат — у повідомленні. */
+function saveBg(action, payload, mark, okMsg) {
+  if (S.busyEdit) { toast('Зачекай: попередня зміна ще зберігається.'); return; }
+  closeSheet();
+  S.pending = S.pending || new Set();
+  if (mark) S.pending.add(String(mark));
+  S.keepScroll = true; render();
+  toast('Зберігаю в таблицю…', null, null, 60000);
+  edit(action, payload, okMsg).then(ok => {
+    if (mark) S.pending.delete(String(mark));
+    S.keepScroll = true; render();
+    if (!ok && S.hk) setTimeout(() => toast('Зміну не збережено.', 'Повторити', () => saveBg(action, payload, mark, okMsg), 8000), 5300);
+  });
+}
+const isPending = k => !!(S.pending && S.pending.has(String(k)));
 
 /* ---------- Екран ---------- */
 function renderOps() {
@@ -98,7 +112,7 @@ function inboxRowEl(r, draft) {
   const status = String(r['Статус'] || ''), choice = r['Категорія / дія'] || '';
   const sub = [fmtWhen(r['Час']), accShort(r['Рахунок'])].filter(Boolean).join(' · ');
   const tagTxt = hold ? 'Hold' : /^Тест/.test(status) ? 'тест' : choice ? 'перевірити' : '';
-  const b = h('button', { class: 'row', onclick: () => openInboxItem(r) },
+  const b = h('button', { class: 'row' + (isPending(r['Ключ']) ? ' pending' : ''), onclick: () => openInboxItem(r) },
     h('span', { class: 'ico ' + (amt < 0 ? '' : 'good') }, icon(amt < 0 ? 'out' : 'inn', 18)),
     h('span', { class: 't' }, h('b', { text: r['Опис'] || '—' }), h('small', { text: sub }),
       choice || sug || draft ? h('small', { class: 'hintline' }, choice ? choice : draft ? 'розподіл на ' + draft.parts.length : 'підказка: ' + sug) : null),
@@ -118,7 +132,7 @@ function txRowEl(r, draft) {
   if (r['Контроль'] && r['Контроль'] !== 'OK') tags.push([String(r['Контроль']).slice(0, 18), 'bad']);
   const dot = h('span', { class: 'dot' }); dot.style.background = type === 'Переказ' ? 'var(--ink3)' : catColor(r['Категорія']);
   const amtTxt = (cur === 'UAH' ? money(sign * sum || sum, { dec: true, sign: sign > 0 }) : (sign < 0 ? '−' : sign > 0 ? '+' : '') + NF2.format(Math.abs(sum)) + ' ' + cur);
-  return h('button', { class: 'row', onclick: () => openTxItem(r) },
+  return h('button', { class: 'row' + (isPending(r['Ід'] || r['Рядок']) || isPending(r['Рядок']) ? ' pending' : ''), onclick: () => openTxItem(r) },
     dot,
     h('span', { class: 't' }, h('b', { text: title }), h('small', { text: sub || ' ' }),
       tags.length ? h('small', { class: 'tags' }, tags.map(([t, l]) => h('span', { class: 'mtag ' + l, text: t }))) : null),
@@ -216,7 +230,7 @@ function openInboxItem(r) {
   }
   async function save() {
     if (!st.choice) return;
-    if (await edit('inbox', { key: r['Ключ'], fp: r['Відбиток'], choice: st.choice })) closeSheet();
+    saveBg('inbox', { key: r['Ключ'], fp: r['Відбиток'], choice: st.choice }, r['Ключ']);
   }
   paint();
 }
@@ -289,12 +303,12 @@ function openTxItem(r) {
       if (m !== Math.round(Math.abs(sum) * 100)) p.amount = fromMinor(m);
     }
     if (Object.keys(p).length === 5) { closeSheet(); return; }
-    if (await edit('tx', p)) closeSheet();
+    saveBg('tx', p, r['Рядок']);
   }
   function del() {
     sheet(b2 => b2.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Видалити запис?' }), h('span')),
       h('div', { class: 'sbody' }, h('p', { text: (r['Категорія'] || '') + ' ' + money(-sum, { dec: true }) + ', ' + fmtWhen(r['Дата']) + '. Рядок у таблиці очиститься; залишок готівки перерахується.' }),
-        h('div', { class: 'bottom' }, h('button', { class: 'btn danger-b', onclick: async () => { if (await edit('tx', Object.assign({ op: 'delete' }, ref), 'Видалено.')) closeSheet(); }, text: 'Видалити' }),
+        h('div', { class: 'bottom' }, h('button', { class: 'btn danger-b', onclick: () => saveBg('tx', Object.assign({ op: 'delete' }, ref), r['Рядок'], 'Видалено.'), text: 'Видалити' }),
           h('button', { class: 'btn soft', onclick: e => e.currentTarget.closest('.sheet')._close(), text: 'Скасувати', 'data-autofocus': true })))), { label: 'Видалити', stack: true });
   }
   paint();
@@ -308,8 +322,9 @@ function splitFromTx(r, group) {
 
 /* ---------- Розподіл суми ---------- */
 function openSplit(o) {
-  const st = { parts: o.parts.map(p => ({ category: p.category || '', amount: p.amount ? String(p.amount).replace('.', ',') : '' })), receipt: null };
-  if (st.parts.length === 1 && !st.parts[0].amount) st.parts[0].amount = '';
+  const st = { parts: o.parts.map(p => ({ category: p.category || '', amount: p.amount ? String(p.amount).replace('.', ',') : '' })), receipt: null, auto: true };
+  // Перша частина — основна: вона автоматично забирає все, що не розподілено по інших.
+  if (st.parts.length === 1) st.parts[0].amount = fromMinor(o.total).replace('.', ',');
   if (st.parts.length < 2) st.parts.push({ category: '', amount: '' });
   const box = sheet(b => {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: () => box._close(), text: 'Скасувати' }), h('h2', { text: 'Розділити' }), h('span')));
@@ -326,6 +341,13 @@ function openSplit(o) {
   }, { full: true, label: 'Розділити', stack: true });
 
   function sumMinor() { return st.parts.reduce((a, p) => a + (minor(p.amount) || 0), 0); }
+  const used = () => st.parts.filter(p => p.category || minor(p.amount) > 0);
+  function rebalance() {
+    if (!st.auto || st.parts.length < 2) return;
+    const rest = st.parts.slice(1).reduce((a, p) => a + (minor(p.amount) || 0), 0);
+    st.parts[0].amount = fromMinor(Math.max(0, o.total - rest)).replace('.', ',');
+    const inp = $('.prow .pamt', box); if (inp && document.activeElement !== inp) inp.value = st.parts[0].amount;
+  }
   function draw() {
     const wrap = $('.parts', box);
     wrap.replaceChildren(...st.parts.map((p, i) => {
@@ -333,43 +355,39 @@ function openSplit(o) {
         h('span', { class: 'dot' }), h('span', { class: 'nm', text: p.category || 'Категорія' }), icon('down', 14));
       cat.firstChild.style.background = p.category ? catColor(p.category) : 'var(--line)';
       const inp = h('input', { class: 'pamt', inputmode: 'decimal', placeholder: '0', value: p.amount, 'aria-label': 'Сума частини ' + (i + 1),
-        oninput: e => { p.amount = e.target.value.replace(/[^\d,.]/g, ''); foot(); },
-        onfocus: e => { if (!p.amount) { const rest = o.total - sumMinor(); if (rest > 0) { p.amount = fromMinor(rest).replace('.', ','); e.target.value = p.amount; foot(); e.target.select(); } } } });
-      const del = h('button', { class: 'pdel', 'aria-label': 'Прибрати частину', onclick: () => { st.parts.splice(i, 1); if (!st.parts.length) st.parts.push({ category: '', amount: '' }); draw(); } }, '×');
+        oninput: e => { p.amount = e.target.value.replace(/[^\d,.]/g, ''); if (i === 0) st.auto = false; else rebalance(); foot(); },
+        onfocus: e => { if (!p.amount && !st.auto) { const rest = o.total - sumMinor(); if (rest > 0) { p.amount = fromMinor(rest).replace('.', ','); e.target.value = p.amount; foot(); e.target.select(); } } } });
+      const del = h('button', { class: 'pdel', 'aria-label': 'Прибрати частину', onclick: () => { st.parts.splice(i, 1); if (!st.parts.length) st.parts.push({ category: '', amount: '' }); if (i === 0) st.auto = false; rebalance(); draw(); } }, '×');
       return h('div', { class: 'prow' }, cat, inp, del);
     }));
     foot();
     drawReceipt();
   }
   function foot() {
-    const s = sumMinor(), rest = o.total - s, cats = st.parts.map(p => p.category);
+    const s = sumMinor(), rest = o.total - s, act = used(), cats = act.map(p => p.category);
     const dup = cats.some((c, i) => c && cats.indexOf(c) !== i);
-    const ok = rest === 0 && st.parts.every(p => p.category && minor(p.amount) > 0) && !dup;
+    const ok = rest === 0 && act.length > 0 && act.every(p => p.category && minor(p.amount) > 0) && !dup;
     const r = $('.rest', box);
     r.className = 'rest ' + (rest === 0 ? 'good' : 'bad');
     r.textContent = dup ? 'Категорії мають бути різні — об’єднай однакові частини.' : rest === 0 ? 'Розподілено всю суму' : (rest > 0 ? 'Лишилось розподілити ' : 'Більше за суму на ') + showMinor(Math.abs(rest)) + ' ₴';
     const g = $('.go', box);
-    g.textContent = ok ? 'Зберегти · ' + st.parts.length + ' ' + (st.parts.length < 5 ? 'частини' : 'частин') : 'Зберегти';
+    g.textContent = ok ? (act.length === 1 ? 'Зберегти · одна категорія' : 'Зберегти · ' + act.length + ' ' + (act.length < 5 ? 'частини' : 'частин')) : 'Зберегти';
     g.disabled = !ok;
   }
-  async function save() {
-    const parts = st.parts.map(p => ({ category: p.category, amount: fromMinor(minor(p.amount)) }));
+  function save() {
+    const parts = used().map(p => ({ category: p.category, amount: fromMinor(minor(p.amount)) }));
     if (st.receipt) rememberReceipt(st.receipt.items);
     const payload = { key: o.key, parts };
     if (o.fp) payload.fp = o.fp;
-    if (await edit('split', payload)) closeSheet();
+    saveBg('split', payload, o.key, parts.length > 1 ? 'Розділено.' : 'Збережено.');
   }
 
   /* --- Чек: текст із фото (Live Text) → позиції → категорії → частини --- */
-  async function pasteReceipt() {
-    let text = '';
-    try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (_) { text = ''; }
-    if (!parseReceipt(text).items.length) return askText(text);
-    applyReceipt(text);
-  }
+  // Без navigator.clipboard: на iOS він показує системну кнопку «Paste» в довільному місці. Поле — і стандартне «Вставити».
+  function pasteReceipt() { askText(''); }
   function askText(prefill) {
     sheet(b => {
-      const ta = h('textarea', { class: 'paste tall', placeholder: 'Встав сюди текст чека', 'aria-label': 'Текст чека' });
+      const ta = h('textarea', { class: 'paste tall', placeholder: 'Торкнись і обери «Вставити»', 'aria-label': 'Текст чека', 'data-autofocus': true });
       ta.value = prefill || '';
       b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: e => e.currentTarget.closest('.sheet')._close(), text: 'Скасувати' }), h('h2', { text: 'Текст чека' }),
         h('button', { class: 'sbtn go', onclick: e => { const t = ta.value; e.currentTarget.closest('.sheet')._close(); applyReceipt(t); }, text: 'Готово' })),
@@ -394,7 +412,9 @@ function openSplit(o) {
     for (const it of r.items) by.set(it.category, (by.get(it.category) || 0) + it.minor);
     const cats = [...by.keys()], want = o.total, sums = cats.map(c => by.get(c));
     const scaled = scaleMinor(sums, want);
-    st.parts = cats.map((c, i) => ({ category: c, amount: fromMinor(scaled[i]).replace('.', ',') }));
+    const order = cats.map((c, i) => i).sort((a, b) => scaled[b] - scaled[a]);
+    st.parts = order.map(i => ({ category: cats[i], amount: fromMinor(scaled[i]).replace('.', ',') }));
+    st.auto = true;
     r.scaled = sums.reduce((a, v) => a + v, 0) !== want;
     draw();
   }

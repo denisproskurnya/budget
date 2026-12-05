@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.2.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.3.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -166,7 +166,7 @@ const Vault = {
   async assert(id) {
     const cred = await navigator.credentials.get({ publicKey: {
       challenge: rand(32), rpId: location.hostname, timeout: 120000, userVerification: 'required',
-      allowCredentials: [{ type: 'public-key', id }],
+      allowCredentials: [{ type: 'public-key', id, transports: ['internal', 'hybrid'] }], hints: ['client-device'],
       extensions: { prf: { eval: { first: PRF_SALT } } }
     } });
     const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
@@ -395,7 +395,7 @@ function navEl() {
   const b = (id, label, ic, dot) => h('button', { 'aria-current': S.tab === id ? 'page' : null, 'aria-label': label + (dot ? ', ' + dot + ' важливих' : ''),
     onclick: () => { S.tab = id; window.scrollTo(0, 0); render(); } }, icon(ic, 24), h('span', { text: label }), dot ? h('i', { class: 'dotb', 'aria-hidden': 'true' }) : null);
   return h('nav', { class: 'nav', 'aria-label': 'Розділи' },
-    h('div', { class: 'caps five' }, b('home', 'Головна', 'home'), b('ops', 'Операції', 'tray', inbox), b('plan', 'План-факт', 'chart'), b('tips', 'Поради', 'spark', tips), b('more', 'Ще', 'menu')),
+    h('div', { class: 'caps five' }, b('home', 'Головна', 'home'), b('ops', 'Операції', 'tray', inbox), b('plan', 'План-факт', 'chart'), b('tips', 'Поради', 'spark', tips), b('more', 'Більше', 'menu')),
     h('button', { class: 'fab', 'aria-label': 'Додати операцію', onclick: openAdd }, icon('plus', 26)));
 }
 function attachPeek(root) {
@@ -723,7 +723,7 @@ function renderTips() {
 function renderMore() {
   const n = NOW(), d = S.dev || {};
   const kv = (k, v, cls) => h('div', { class: 'kv' }, h('span', { text: k }), h('span', { class: cls || '', text: v }));
-  const scr = h('main', { class: 'screen', id: 'more' }, topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Ще' })));
+  const scr = h('main', { class: 'screen', id: 'more' }, topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Більше' })));
   const sec = (title, ...kids) => [h('div', { class: 'sec' }, h('h2', { text: title })), h('div', { class: 'card list' }, ...kids)];
   scr.append(...sec('Стан',
     kv('Синхронізація з банком', (n.sync || {}).t || '—', lvlOf((n.sync || {}).l)),
@@ -734,6 +734,9 @@ function renderMore() {
     kv('Дані на телефоні', S.fetchedAt ? new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(S.fetchedAt) : '—')));
   const nameIn = h('input', { class: 'mini', value: S.prefs.name || '', placeholder: 'напр., Денисе', maxlength: '30', 'aria-label': 'Як до тебе звертатися',
     onchange: e => { S.prefs.name = e.target.value.trim(); savePrefs(); } });
+  const themes = h('div', { class: 'themes', role: 'group', 'aria-label': 'Вигляд' }, [['system', 'Системний'], ['light', 'Світлий'], ['dark', 'Темний']].map(([k, t]) =>
+    h('button', { 'aria-pressed': String((S.prefs.theme || 'system') === k), onclick: () => { S.prefs.theme = k; applyTheme(); savePrefs(); render(); }, text: t })));
+  scr.append(...sec('Вигляд', h('div', { class: 'row' }, h('span', { class: 'ico' }, icon('eye', 18)), h('span', { class: 't' }, h('b', { text: 'Тема' }))), themes));
   scr.append(...sec('Налаштування',
     h('button', { class: 'row', onclick: () => { toast('Оновлюю…'); refresh(true); } }, h('span', { class: 'ico' }, icon('sync', 18)), h('span', { class: 't' }, h('b', { text: 'Оновити дані зараз' }))),
     S.snap.links && S.snap.links.sheet ? h('a', { class: 'row', href: S.snap.links.sheet, target: '_blank', rel: 'noopener' }, h('span', { class: 'ico' }, icon('chart', 18)), h('span', { class: 't' }, h('b', { text: 'Відкрити таблицю' })), icon('chev', 16, 'chev')) : null,
@@ -959,9 +962,18 @@ function renderLock(msg) {
   const err = h('div', { class: 'err', role: 'alert', text: msg || '' });
   $('#app').replaceChildren(gate('Бюджет', 'Дані зашифровані на цьому телефоні', [
     h('p', { class: 'sub2', text: S.prefs.name ? 'Привіт, ' + S.prefs.name + '. Відкрий бюджет через Face ID.' : 'Відкрий бюджет через Face ID.' }),
-    h('div', { class: 'bottom' }, err, h('button', { class: 'btn', onclick: () => unlock(err), 'data-autofocus': true }, icon('face', 22), 'Відкрити'))]));
+    h('div', { class: 'bottom lock' }, err, h('button', { class: 'btn', onclick: () => unlock(err), 'data-autofocus': true }, icon('face', 22), 'Відкрити'))]));
+  return err;
 }
-async function unlock(err) {
+/** Після первинного підключення Face ID запускається сам; якщо iOS вимагає дотику — лишається кнопка. */
+function autoUnlock(err) {
+  if (S.autoTried && Date.now() - S.autoTried < 1500) return;
+  S.autoTried = Date.now();
+  setTimeout(() => { if (!S.hk && document.visibilityState === 'visible') unlock(err, true); }, 250);
+}
+async function unlock(err, auto) {
+  if (S.unlocking) return;
+  S.unlocking = true;
   try {
     const dev = await DB.get('device');
     if (!dev) return renderPair();
@@ -980,16 +992,24 @@ async function unlock(err) {
     if (location.hash === '#add' && S.snap) { history.replaceState(null, '', location.pathname); openAdd(); }
     refresh(false);
   } catch (e) {
-    if (err) err.textContent = e.name === 'NotAllowedError' ? 'Face ID скасовано.' : (e.message || 'Не вдалося відкрити.');
-  }
+    if (err && !(auto && e.name === 'NotAllowedError')) err.textContent = e.name === 'NotAllowedError' ? 'Face ID скасовано.' : (e.message || 'Не вдалося відкрити.');
+  } finally { S.unlocking = false; }
 }
 function lock() { S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; S.memo = {}; closeSheet(); renderLock(); }
+function applyTheme() {
+  const t = S.prefs.theme || 'system', root = document.documentElement;
+  if (t === 'system') delete root.dataset.theme; else root.dataset.theme = t;
+  const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.setAttribute('content', dark ? '#131412' : '#ECE9E3'); m.removeAttribute('media'); });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
 async function lockOut(msg) { await DB.clear(); S.key = null; S.hk = null; S.snap = null; closeSheet(); renderPair(msg); }
 document.addEventListener('visibilitychange', () => {
   if (S.demo) return;
   if (document.hidden) { S.hiddenAt = Date.now(); persist(); return; }
-  if (S.hk && S.hiddenAt && Date.now() - S.hiddenAt > APP.lockAfterMs) return lock();
+  if (S.hk && S.hiddenAt && Date.now() - S.hiddenAt > APP.lockAfterMs) { lock(); return autoUnlock($('.gate .err')); }
   if (S.hk) refresh(false);
+  else if ($('.gate .bottom.lock')) autoUnlock($('.gate .err'));
 });
 window.addEventListener('online', () => { if (S.hk) flush(); });
 window.addEventListener('hashchange', () => { if (location.hash === '#add' && S.snap && S.hk) { history.replaceState(null, '', location.pathname); openAdd(); } });
@@ -1024,6 +1044,8 @@ async function demoApi(action, p) {
   return { ok: true, same: true };
 }
 async function startDemo(q) {
+  if (q.get('theme')) S.prefs.theme = q.get('theme');
+  applyTheme();
   S.demo = true; document.documentElement.classList.add('demo');
   document.body.prepend(h('div', { class: 'statusbar', 'aria-hidden': 'true' }, h('b', { text: '9:41' }), h('i'), h('span', { text: '100 %' })));
   S.snap = await (await fetch('demo/snapshot.json')).json();
@@ -1062,6 +1084,7 @@ async function startDemo(q) {
   try { S.prefs = Object.assign(S.prefs, await DB.get('prefs') || {}); } catch (_) {}
   let dev = null;
   try { dev = await DB.get('device'); } catch (_) {}
+  applyTheme();
   if (!dev) return renderPair();
-  renderLock();
+  autoUnlock(renderLock());
 })();

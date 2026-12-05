@@ -1,5 +1,5 @@
 /* Бюджет · Service Worker: оболонка застосунку без мережі. Дані таблиці сюди не потрапляють. */
-const VERSION = 'budget-1.2.0';
+const VERSION = 'budget-1.3.0';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'ops.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/jsqr.js'];
 

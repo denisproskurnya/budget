@@ -13,7 +13,18 @@
   --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);
   color-scheme:light dark;
 }
-@media (prefers-color-scheme:dark){:root{
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#131412;--card:#1D1E1B;--card2:#262723;--line:#2E2F2B;--track:#2A2B27;
+  --ink:#EEECE7;--ink2:#A39F97;--ink3:#6F6B64;
+  --black:#EEECE7;--on-black:#151613;--accent-sub:#55664D;
+  --sage:#9CAE90;--sage-ink:#B9CAAE;--sage-bg:#232D20;
+  --sand:#D7B67B;--sand-ink:#E3C690;--sand-bg:#33291A;
+  --clay:#E09A82;--clay-ink:#F0AD95;--clay-bg:#3A241C;
+  --shadow:0 1px 2px rgba(0,0,0,.3);--shadow-lg:0 12px 34px rgba(0,0,0,.5);
+  --scrim:rgba(0,0,0,.55);--handle:#3B3C37;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#131412;--card:#1D1E1B;--card2:#262723;--line:#2E2F2B;--track:#2A2B27;
   --ink:#EEECE7;--ink2:#A39F97;--ink3:#6F6B64;
   --black:#EEECE7;--on-black:#151613;--accent-sub:#55664D;
@@ -234,13 +245,13 @@ a{color:inherit}
 .cgrp h3{margin:0 4px 6px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--ink2);text-transform:uppercase;display:flex;align-items:center;gap:6px}
 
 /* Підключення і вхід */
-.gate{min-height:100vh;display:flex;flex-direction:column}
+.gate{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 .gate .scenebox{position:relative;height:46vh;min-height:300px;color:#fff;overflow:hidden;isolation:isolate}
 .gate .scenebox .scene{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 .gate .scenebox .in{position:absolute;left:24px;right:24px;bottom:28px}
 .gate .brand{font-size:40px;font-weight:700;letter-spacing:-.8px}
 .gate .tag2{margin-top:6px;font-size:16px;opacity:.85}
-.gate .body{flex:1;margin-top:-24px;background:var(--bg);border-radius:28px 28px 0 0;padding:22px 20px calc(var(--sab) + 24px);display:flex;flex-direction:column}
+.gate .body{flex:1;margin-top:-24px;background:var(--bg);border-radius:28px 28px 0 0;padding:22px 20px calc(max(var(--sab),20px) + 44px);display:flex;flex-direction:column;position:relative}
 .steps{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
 .steps li{display:flex;gap:12px;font-size:15px;line-height:1.4;align-items:flex-start}
 .steps .k{width:26px;height:26px;flex:none;border-radius:13px;background:var(--black);color:var(--on-black);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600}
@@ -334,3 +345,10 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:#fff}
 .caps.five button[aria-current="page"] span{display:none}
 .two .field{min-width:0}
 .two .field input{min-width:0;width:100%}
+
+.gate .body .bottom.lock{margin-top:28px;padding-top:0}
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;margin:4px 12px 12px;border-radius:14px;background:var(--card2)}
+.themes button{height:38px;border-radius:11px;font-size:14px;font-weight:600;color:var(--ink2)}
+.themes button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.row.pending{opacity:.55}
+.row.pending .r::after{content:"зберігається…";display:block;font-size:11px;color:var(--ink3);text-align:right}
