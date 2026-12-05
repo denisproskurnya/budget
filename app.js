@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.5.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.5.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -535,7 +535,7 @@ function renderHome() {
 }
 function periodCards(t, p, dayShare, bal) {
   const e = t.exp, i = t.inc, r = t.res, s = t.sal;
-  const k = (ic, title, v, of, share, lvl, st, mark) => h('div', { class: 'card kpi' },
+  const k = (ic, title, v, of, share, lvl, st, mark, fn) => h(fn ? 'button' : 'div', { class: 'card kpi' + (fn ? ' tap' : ''), onclick: fn || null },
     h('div', { class: 'head' }, h('span', { class: 'ico ' + (lvl === 'none' ? '' : lvl) }, icon(ic, 16)), title),
     h('div', { class: 'v n' }, moneyEl(v)), h('div', { class: 'of' }, moneyEl(of)),
     isNum(share) ? bar(share, lvl, mark) : null, st ? h('div', { class: 'st ' + lvl, text: st }) : null);
@@ -543,8 +543,8 @@ function periodCards(t, p, dayShare, bal) {
   const rp = num(r['План']), rf = num(r['Факт']);
   const sp = num(s['План']), sf = isCurrent(p) ? num(s['Прогноз']) : num(s['Факт']);
   return h('div', { class: 'grid2' },
-    k('inn', 'Витрати', money(ef), 'з ' + money(ep) + (isCurrent(p) ? ' · прогноз ' + money(e['Прогноз'], { k: true }) : ''), ep ? ef / ep : null, stLvl(e['Статус']), e['Статус'], dayShare),
-    k('out', 'Доходи', money(ifc), 'з ' + money(ip), ip ? ifc / ip : null, stLvl(i['Статус']), i['Статус']),
+    k('inn', 'Витрати', money(ef), 'з ' + money(ep) + (isCurrent(p) ? ' · прогноз ' + money(e['Прогноз'], { k: true }) : ''), ep ? ef / ep : null, stLvl(e['Статус']), e['Статус'], dayShare, () => drillFlow('exp')),
+    k('out', 'Доходи', money(ifc), 'з ' + money(ip), ip ? ifc / ip : null, stLvl(i['Статус']), i['Статус'], null, () => drillFlow('inc')),
     bal && isNum(bal.end)
       ? k('scale', isCurrent(p) ? 'Гроші на кінець · прогноз' : 'Гроші на кінець', money(bal.end), 'сальдо періоду ' + money(sf, { sign: true }) + ' · план ' + money(sp, { sign: true }), null,
         num(bal.end) < 0 ? 'bad' : stLvl(s['Статус']), isNum(bal.now) && isCurrent(p) ? 'зараз ' + money(bal.now) : isNum(bal.start) ? 'на початок ' + money(bal.start) : '')
@@ -1046,6 +1046,8 @@ async function startDemo(q) {
   if (v === 'drillfunds') setTimeout(drillFunds, 0);
   if (v === 'drillrate') setTimeout(drillRate, 0);
   if (v === 'drillwage') setTimeout(drillWage, 0);
+  if (v === 'flowexp') setTimeout(() => drillFlow('exp'), 0);
+  if (v === 'flowinc') setTimeout(() => drillFlow('inc'), 0);
   if (v === 'home2') setTimeout(() => window.scrollTo(0, 620), 50);
   if (v === 'goalform') { S.tab = 'goals'; setTimeout(() => openGoalForm({ type: 'streak' }), 0); }
   if (v === 'goaledit') { S.tab = 'goals'; setTimeout(() => openGoalForm(G().list[0]), 0); }

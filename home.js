@@ -210,3 +210,34 @@ async function syncNow(ind) {
     S.keepScroll = true; render();
   }
 }
+
+/* ---------- Грошовий потік: доходи або витрати за 12 місяців ---------- */
+function drillFlow(kind) {
+  const inc = kind === 'inc', all = (S.snap.series || {}).months || [], list = all.slice(-13);
+  const closed = list.filter(x => !x.open), cur = list.find(x => x.open);
+  const val = x => inc ? x.inc : x.exp, avg = closed.length ? closed.slice(-12).reduce((s, x) => s + val(x), 0) / Math.min(12, closed.length) : 0;
+  const t = totals(table(S.snap.month)), part = inc ? t.inc : t.exp;
+  const title = inc ? 'Доходи' : 'Витрати';
+  sheet(box => {
+    box.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: title + ' · 12 місяців' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })));
+    const body = h('div', { class: 'sbody' });
+    if (!list.length) { body.append(h('p', { class: 'muted', text: 'Динаміка з’явиться після оновлення скрипта в таблиці.' })); box.append(body); return; }
+    body.append(h('div', { class: 'opbig small' }, moneyEl(money(avg)), h('small', { text: 'у середньому за місяць · ' + closed.slice(-12).length + ' завершених міс.' })));
+    const bars = list.map(x => ({ v: val(x), label: monShort(x.ym), cls: x.open ? 'open' : val(x) > avg * 1.15 ? (inc ? 'good' : 'warn') : val(x) < avg * 0.85 ? (inc ? 'warn' : 'good') : '' }));
+    body.append(h('div', { class: 'lbl', text: (inc ? 'НАДХОДЖЕННЯ' : 'ВИТРАТИ') + ' ЗА МІСЯЦЬ, ₴ · ЛІНІЯ — СЕРЕДНЄ' }),
+      h('div', { class: 'card2 chartbox' }, barsSvg(bars, { line: list.map(() => avg) })));
+    if (cur) body.append(h('div', { class: 'card2 list' }, h('div', { class: 'row tight' },
+      h('span', { class: 't' }, h('b', { text: cap(new Date(cur.ym + '-15').toLocaleDateString('uk-UA', { month: 'long' })) + ' · зараз' }),
+        h('small', { text: 'план ' + money(part['План']) + ' · прогноз ' + money(part['Прогноз']) })),
+      h('span', { class: 'r' }, moneyEl(money(val(cur)))))));
+    body.append(h('div', { class: 'card2 list' }, closed.slice().reverse().map(x => {
+      const prev = all.find(z => z.ym === (Number(x.ym.slice(0, 4)) - 1) + x.ym.slice(4)), d = val(x) - avg;
+      return h('div', { class: 'row tight' },
+        h('span', { class: 't' }, h('b', { text: cap(new Date(x.ym + '-15').toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' })) }),
+          h('small', { text: (Math.abs(d) < 1 ? 'як середнє' : (d > 0 ? '+' : '−') + money(Math.abs(d)) + ' до середнього') + (prev ? ' · торік ' + money(val(prev)) : '') })),
+        h('span', { class: 'r' }, moneyEl(money(val(x)))));
+    })));
+    body.append(h('p', { class: 'muted small', text: (inc ? 'Доходи' : 'Витрати') + ' — сума за журналом операцій (у гривнях), без переказів між своїми рахунками. Поточний місяць — неповний.' }));
+    box.append(body);
+  }, { full: true, label: title });
+}

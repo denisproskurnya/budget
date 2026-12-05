@@ -447,3 +447,5 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:#fff}
 .opbig .n{font-size:34px;font-weight:650}
 .hero .pill,.hero .pill.good,.hero .pill.bad,.hero .pill.warn{color:#fff}
 .hero.budget::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(20,24,18,.05),rgba(20,24,18,.28));pointer-events:none}
+.bars2 .b.open{fill:var(--ink3);opacity:.55}
+.card.kpi.tap{text-align:left;width:100%}
