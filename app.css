@@ -277,3 +277,60 @@ html.demo{--sat:54px;--sab:34px}
 html.demo .statusbar{display:flex;position:fixed;top:0;left:0;right:0;height:54px;padding:0 34px 0 50px;align-items:center;justify-content:space-between;font-size:17px;font-weight:600;z-index:70;pointer-events:none}
 html.demo .statusbar i{width:126px;height:37px;border-radius:19px;background:#000;position:absolute;left:50%;top:11px;margin-left:-63px}
 html.demo .gate .statusbar,html.demo.ongate .statusbar{color:#fff}
+
+/* М2 · Операції */
+.ops-seg{margin-top:14px}
+.small{font-size:13px}
+.empty{margin-top:16px;padding:16px;display:flex;gap:12px;align-items:flex-start}
+.empty b{display:block;font-size:16px;font-weight:650}
+.empty p{margin:4px 0 0;font-size:14px;line-height:1.4;color:var(--ink2)}
+.row .t .hintline{color:var(--sage-ink);font-weight:500}
+.row .r small.warn{color:var(--sand-ink)}.row .r small.bad{color:var(--clay-ink)}
+.row .t .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.mtag{height:20px;padding:0 7px;border-radius:10px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;background:var(--card2);color:var(--ink2)}
+.mtag.warn{background:var(--sand-bg);color:var(--sand-ink)}.mtag.bad{background:var(--clay-bg);color:var(--clay-ink)}.mtag.good{background:var(--sage-bg);color:var(--sage-ink)}
+.row .r .good{color:var(--sage-ink)}
+.srch{margin-top:14px;gap:8px;background:var(--card);box-shadow:var(--shadow)}
+.sec.day{margin:18px 4px 8px}
+.sec.day h3{margin:0;font-size:15px;font-weight:600;color:var(--ink2)}
+.opbig{margin:8px 4px 4px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.opbig .money{font-size:40px;font-weight:650;letter-spacing:-1px}
+.opbig b{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.opbig small{font-size:13px;color:var(--ink2)}
+.opbig.small .money{font-size:30px}
+.sheet .alert{font-size:14px}
+.chip.sug:not([aria-pressed="true"]){box-shadow:inset 0 0 0 1.5px var(--sage)}
+.sfoot{flex:none;padding-top:10px;display:flex;gap:10px}
+.sfoot .btn{height:52px;font-size:16px}
+.sfoot .btn.soft{flex:0 0 auto;width:auto;padding:0 18px;box-shadow:none;background:var(--card2)}
+.sfoot .btn.go{flex:1}
+.sfoot.col{flex-direction:column;gap:8px}
+.rest{text-align:center;font-size:14px;font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two .field input[type=date]{font-size:16px;background:transparent;border:0;width:100%}
+.card2{background:var(--card2);border-radius:18px;margin-top:8px}
+.row.tight{min-height:46px;padding:8px 12px}
+.row.del{margin-top:16px;justify-content:center;background:var(--card2);border-radius:16px}
+.btn.danger-b{background:var(--clay);color:#fff}
+.parts{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.prow{display:flex;gap:8px;align-items:center}
+.pcat{flex:1;min-width:0;height:48px;padding:0 12px;border-radius:14px;background:var(--card2);display:flex;align-items:center;gap:8px;font-size:15px;text-align:left}
+.pcat .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcat.empty .nm{color:var(--ink3)}
+.pcat .dot{width:10px;height:10px}
+.pcat.small{height:28px;margin-top:4px;padding:0 10px;border-radius:14px;font-size:13px;background:var(--card);display:inline-flex;max-width:100%}
+.pcat.small .dot{width:8px;height:8px}
+.pamt{flex:0 0 112px;height:48px;padding:0 12px;border-radius:14px;border:0;background:var(--card2);font-size:17px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;outline:none;min-width:0}
+.pamt:focus{box-shadow:inset 0 0 0 2px var(--sage)}
+.pdel{flex:0 0 36px;height:36px;border-radius:18px;color:var(--ink3);font-size:22px;line-height:1}
+.item2 .t b{white-space:normal;font-weight:500;font-size:14px}
+.item2 .r{font-weight:600;font-size:14px}
+.hint2{margin:6px 4px 0;font-size:13px;line-height:1.4;color:var(--sand-ink)}
+.steps.small li{font-size:14px}
+.paste.tall{min-height:220px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.sfoot.col .btn{flex:none;width:100%}
+.caps.five button{min-width:44px;padding:0 10px}
+.caps.five button[aria-current="page"]{padding:0 18px}
+.caps.five button[aria-current="page"] span{display:none}
+.two .field{min-width:0}
+.two .field input{min-width:0;width:100%}

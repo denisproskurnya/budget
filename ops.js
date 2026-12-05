@@ -1,0 +1,490 @@
+/* Бюджет · М2: «Операції» — Вхідні банку й журнал, редагування, розподіл суми, чек із фото (Live Text).
+ * Зміни йдуть у таблицю одразу (не через чергу) тими самими перевірками, що й у таблиці.
+ * Пам’ять «товар → категорія» зберігається лише на телефоні, у зашифрованому стані.
+ */
+'use strict';
+
+const OPS = { view: 'inbox', q: '' };
+
+/* ---------- Дані ---------- */
+const accShort = a => String(a || '').replace(/\s·\s[0-9a-f]{6}$/i, '').replace(/\sUAH$/, '');
+/** Пояснення з таблиці — без технічних посилань на стовпці. */
+function noteText(t) {
+  const s = String(t || '').replace(/\s*(?:в|у)\s+R\b/g, '').replace(/\s*\(?[A-Z]{1,2}\)?\s*$/, '').trim();
+  return /^Обери категорію/.test(s) ? '' : s;
+}
+function noteEl(kind, text) {
+  return h('div', { class: 'alert ' + kind, role: 'status' }, icon(kind === 'info' ? 'info' : 'alert', 20), h('span', { class: 't', text }));
+}
+function catMeta() { return Object.fromEntries(T('lists').map(r => [r['Категорія'], r])); }
+function catColor(name) { const m = catMeta()[name]; return GROUP_COLOR[(m || {})['Група']] || 'var(--ink3)'; }
+function catsOf(type) {
+  const e = S.snap.edit || (S.snap.cash || {}).cats || {};
+  const list = (type === 'Дохід' ? e.income : e.expense) || [];
+  const meta = catMeta();
+  return list.map(c => ({ name: c, group: (meta[c] || {})['Група'] || '', freq: num((meta[c] || {})['Частота 90 днів']), order: num((meta[c] || {})['Порядок']) || 9999 }));
+}
+function inboxRows() { return T('inbox'); }
+function holdRows() { return T('recent').filter(r => r['Hold'] === true && r['Джерело'] === 'Банк'); }
+function drafts() { return S.snap.drafts || {}; }
+function opsBadge() { return inboxRows().length; }
+function fmtWhen(v) {
+  if (!v) return '';
+  const s = String(v), d = new Date(s.length === 10 ? s + 'T12:00:00' : s), t = todayIso();
+  const day = s.slice(0, 10) === t ? 'сьогодні' : s.slice(0, 10) === isoShift(t, -1) ? 'вчора' : d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
+  return day + (s.length > 10 ? ', ' + s.slice(11, 16) : '');
+}
+function isoShift(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+const minor = v => Math.round(Number(String(v).replace(/\s/g, '').replace(',', '.')) * 100);
+const fromMinor = m => (m / 100).toFixed(2);
+const showMinor = m => NF2.format(m / 100).replace(/,00$/, '');
+
+/* Виклик дії з телефона: одразу в таблицю, з індикатором і зрозумілою помилкою. */
+async function edit(action, payload, okMsg) {
+  if (S.busyEdit) return false;
+  S.busyEdit = true;
+  const t = document.querySelector('.sheet .go'); if (t) t.classList.add('loading');
+  try {
+    const j = await api(action, payload);
+    applySnap(j); await persist();
+    toast(j.msg || okMsg || 'Збережено.');
+    return true;
+  } catch (e) {
+    if (e.code === 'auth') { await lockOut('Телефон відключено в таблиці. Підключи його знову.'); return false; }
+    const old = /Невідома дія/.test(e.message || '');
+    toast(e.code === 'net' ? 'Немає зв’язку з таблицею. Спробуй, коли з’явиться інтернет.'
+      : old ? 'Скрипт у таблиці ще старий: встав новий Mobile.gs і онови версію розгортання.' : e.message, null, null, 5200);
+    if (e.code === 'stale') refresh(true);
+    return false;
+  } finally {
+    S.busyEdit = false; if (t) t.classList.remove('loading');
+    S.keepScroll = true; render();
+  }
+}
+
+/* ---------- Екран ---------- */
+function renderOps() {
+  const scr = h('main', { class: 'screen' + (S.prefs.hide ? ' hide' : ''), id: 'ops' });
+  scr.append(topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Операції' })));
+  const n = opsBadge();
+  const seg = h('div', { class: 'seg ops-seg', role: 'tablist', 'aria-label': 'Розділ' },
+    h('button', { role: 'tab', 'aria-selected': String(OPS.view === 'inbox'), onclick: () => { OPS.view = 'inbox'; render(); } }, 'Вхідні' + (n ? ' · ' + n : '')),
+    h('button', { role: 'tab', 'aria-selected': String(OPS.view === 'log'), onclick: () => { OPS.view = 'log'; render(); } }, 'Журнал'));
+  scr.append(seg);
+  if (OPS.view === 'inbox') renderInbox(scr); else renderLog(scr);
+  return scr;
+}
+
+function renderInbox(scr) {
+  const pend = inboxRows(), holds = holdRows(), dr = drafts();
+  if (!pend.length && !holds.length) {
+    scr.append(h('section', { class: 'card empty' }, h('span', { class: 'ico good' }, icon('check', 20)),
+      h('div', {}, h('b', { text: 'Усе розібрано' }), h('p', { text: 'Нові банківські операції з’являться тут після синхронізації. Потягни екран униз, щоб оновити.' }))));
+    return;
+  }
+  if (pend.length) {
+    scr.append(h('div', { class: 'sec' }, h('h2', { text: 'Потрібне рішення' }), h('span', { class: 'muted small', text: String(pend.length) })));
+    scr.append(h('div', { class: 'card list' }, pend.map(r => inboxRowEl(r, dr[r['Ключ']]))));
+  }
+  if (holds.length) {
+    scr.append(h('div', { class: 'sec' }, h('h2', { text: 'Hold · суми попередні' })));
+    scr.append(h('div', { class: 'card list' }, holds.map(r => txRowEl(r, dr[r['Ід']]))));
+    scr.append(h('p', { class: 'note', text: 'Hold можна категоризувати й розділити вже зараз — розподіл застосується, щойно банк проведе операцію.' }));
+  }
+}
+
+function inboxRowEl(r, draft) {
+  const amt = num(r['Сума']), hold = r['Hold'] === true, sug = r['Підказка'] || '';
+  const status = String(r['Статус'] || ''), choice = r['Категорія / дія'] || '';
+  const sub = [fmtWhen(r['Час']), accShort(r['Рахунок'])].filter(Boolean).join(' · ');
+  const tagTxt = hold ? 'Hold' : /^Тест/.test(status) ? 'тест' : choice ? 'перевірити' : '';
+  const b = h('button', { class: 'row', onclick: () => openInboxItem(r) },
+    h('span', { class: 'ico ' + (amt < 0 ? '' : 'good') }, icon(amt < 0 ? 'out' : 'inn', 18)),
+    h('span', { class: 't' }, h('b', { text: r['Опис'] || '—' }), h('small', { text: sub }),
+      choice || sug || draft ? h('small', { class: 'hintline' }, choice ? choice : draft ? 'розподіл на ' + draft.parts.length : 'підказка: ' + sug) : null),
+    h('span', { class: 'r' }, moneyEl(money(amt, { dec: true, sign: true })), tagTxt ? h('small', { class: hold ? 'warn' : 'bad', text: tagTxt }) : null));
+  return b;
+}
+
+function txRowEl(r, draft) {
+  const type = r['Тип'], sum = num(r['Сума']), cur = r['Валюта'] || 'UAH';
+  const sign = type === 'Дохід' ? 1 : type === 'Витрата' ? -1 : 0;
+  const title = type === 'Переказ' ? 'Переказ' + (r['Рахунок отримувача'] ? ' → ' + accShort(r['Рахунок отримувача']) : '') : (r['Категорія'] || 'Без категорії');
+  const sub = [r['Продавець'], accShort(r['Рахунок'])].filter(Boolean).join(' · ');
+  const tags = [];
+  if (r['Hold'] === true) tags.push(['Hold', 'warn']);
+  if (r['Розділено'] === true) tags.push(['частина ' + r['Частина'], 'none']);
+  if (draft) tags.push([draft.err ? 'розподіл: помилка' : draft.applied ? 'перераховано' : 'розподіл на ' + draft.parts.length, draft.err ? 'bad' : 'good']);
+  if (r['Контроль'] && r['Контроль'] !== 'OK') tags.push([String(r['Контроль']).slice(0, 18), 'bad']);
+  const dot = h('span', { class: 'dot' }); dot.style.background = type === 'Переказ' ? 'var(--ink3)' : catColor(r['Категорія']);
+  const amtTxt = (cur === 'UAH' ? money(sign * sum || sum, { dec: true, sign: sign > 0 }) : (sign < 0 ? '−' : sign > 0 ? '+' : '') + NF2.format(Math.abs(sum)) + ' ' + cur);
+  return h('button', { class: 'row', onclick: () => openTxItem(r) },
+    dot,
+    h('span', { class: 't' }, h('b', { text: title }), h('small', { text: sub || ' ' }),
+      tags.length ? h('small', { class: 'tags' }, tags.map(([t, l]) => h('span', { class: 'mtag ' + l, text: t }))) : null),
+    h('span', { class: 'r' }, moneyEl(amtTxt, sign > 0 ? 'good' : '')));
+}
+
+function renderLog(scr) {
+  const q = h('input', { type: 'search', placeholder: 'Пошук: категорія, продавець, коментар', 'aria-label': 'Пошук у журналі', value: OPS.q,
+    oninput: e => { OPS.q = e.target.value; drawList(); } });
+  scr.append(h('label', { class: 'field srch' }, icon('search', 18, 'muted'), q));
+  const box = h('div'); scr.append(box);
+  const dr = drafts();
+  function drawList() {
+    const s = OPS.q.trim().toLowerCase();
+    const rows = T('recent').filter(r => !s || [r['Категорія'], r['Продавець'], r['Коментар'], r['Рахунок'], String(r['Сума'])].join(' ').toLowerCase().includes(s));
+    const byDay = new Map();
+    for (const r of rows) { const d = String(r['Дата'] || '').slice(0, 10); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(r); }
+    const out = [];
+    for (const [d, list] of byDay) {
+      const total = list.reduce((a, r) => a + (r['Тип'] === 'Витрата' ? num(r['Сума UAH']) : 0), 0);
+      out.push(h('div', { class: 'sec day' }, h('h3', { text: cap(fmtWhen(d)) }), total ? h('span', { class: 'muted small' }, moneyEl(money(-total))) : null));
+      out.push(h('div', { class: 'card list' }, list.map(r => txRowEl(r, dr[r['Ід']]))));
+    }
+    if (!out.length) out.push(h('p', { class: 'note', text: s ? 'Нічого не знайдено.' : 'За останні 60 днів записів немає.' }));
+    out.push(h('p', { class: 'note', text: 'Журнал за 60 днів. Старіші записи — у таблиці.' }));
+    box.replaceChildren(...out);
+  }
+  drawList();
+}
+
+/* ---------- Вибір категорії ---------- */
+function pickCategory(type, current, onPick) {
+  const all = catsOf(type), groups = [];
+  for (const c of all.slice().sort((a, b) => a.order - b.order)) { let g = groups.find(x => x.name === c.group); if (!g) groups.push(g = { name: c.group, items: [] }); g.items.push(c); }
+  const pick = sheet(b => {
+    b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Категорія' }), h('button', { class: 'sbtn', onclick: () => pick._close(), text: 'Закрити' })));
+    const body = h('div', { class: 'sbody' });
+    const q = h('input', { type: 'search', placeholder: 'Пошук', 'aria-label': 'Пошук категорії' });
+    body.append(h('div', { class: 'search' }, h('label', { class: 'field' }, q)));
+    const listBox = h('div'); body.append(listBox);
+    const draw = () => {
+      const s = q.value.trim().toLowerCase();
+      listBox.replaceChildren(...groups.map(g => {
+        const items = g.items.filter(c => !s || c.name.toLowerCase().includes(s) || g.name.toLowerCase().includes(s));
+        if (!items.length) return null;
+        const hd = h('h3', {}, h('span', { class: 'dot' }), g.name);
+        hd.firstChild.style.background = GROUP_COLOR[g.name] || 'var(--ink3)';
+        return h('div', { class: 'cgrp' }, hd, h('div', { class: 'chips' }, items.map(c => catChipEl(c.name, c.name === current, () => { pick._close(); onPick(c.name); }))));
+      }).filter(Boolean));
+    };
+    q.addEventListener('input', draw); draw();
+    b.append(body);
+  }, { full: true, label: 'Категорія', stack: true });
+}
+function catChipEl(name, on, fn, extra) {
+  const b = h('button', { class: 'chip' + (extra ? ' ' + extra : ''), 'aria-pressed': String(!!on), onclick: fn }, h('span', { class: 'dot' }), name);
+  b.firstChild.style.background = catColor(name);
+  return b;
+}
+
+/* ---------- Банківська операція з Вхідних ---------- */
+function openInboxItem(r) {
+  const amt = num(r['Сума']), type = amt < 0 ? 'Витрата' : 'Дохід', hold = r['Hold'] === true, dr = drafts()[r['Ключ']];
+  const st = { choice: r['Категорія / дія'] && r['Категорія / дія'] !== 'Розділити витрату' ? r['Категорія / дія'] : (r['Підказка'] || '') };
+  const actions = (S.snap.actions || []).filter(a => amt < 0 || !/^Переказ між/.test(a));
+  const box = sheet(b => {
+    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Закрити' }), h('h2', { text: hold ? 'Hold' : 'Операція' }), h('span')));
+    const body = h('div', { class: 'sbody' });
+    body.append(h('div', { class: 'opbig' }, moneyEl(money(amt, { dec: true, sign: true })), h('b', { text: r['Опис'] || '—' }),
+      h('small', { text: [fmtWhen(r['Час']), accShort(r['Рахунок']), r['MCC'] ? 'MCC ' + r['MCC'] : ''].filter(Boolean).join(' · ') }),
+      r['Валюта операції'] && r['Валюта операції'] !== r['Валюта'] ? h('small', { text: 'Сума операції: ' + NF2.format(Math.abs(num(r['Сума операції']))) + ' ' + r['Валюта операції'] }) : null));
+    if (hold) body.append(noteEl('warn', 'Сума попередня. Категорію чи розподіл можна задати вже зараз — після проведення все звіриться автоматично.'));
+    if (noteText(r['Коментар'])) body.append(noteEl('info', noteText(r['Коментар'])));
+    if (dr) body.append(noteEl(dr.err ? 'bad' : 'info', dr.err ? 'Розподіл не застосовано: ' + dr.err : 'Збережено розподіл: ' + dr.parts.map(p => p.category + ' ' + showMinor(minor(p.amount))).join(', ') + '.'));
+    body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }));
+    if (actions.length) body.append(h('div', { class: 'lbl', text: 'АБО ДІЯ' }), h('div', { class: 'chips acts' }));
+    b.append(body);
+    const foot = h('div', { class: 'sfoot' });
+    if (amt < 0) foot.append(h('button', { class: 'btn soft', onclick: () => splitFromInbox(r) }, icon('scale', 20), 'Розділити'));
+    foot.append(h('button', { class: 'btn go', onclick: save }));
+    b.append(foot);
+  }, { full: true, label: 'Операція' });
+  function paint() {
+    const all = catsOf(type), sug = r['Підказка'];
+    const top = all.slice().sort((a, b) => b.freq - a.freq || a.order - b.order).slice(0, 6).map(c => c.name);
+    if (sug && all.some(c => c.name === sug) && !top.includes(sug)) top.unshift(sug);
+    if (st.choice && all.some(c => c.name === st.choice) && !top.includes(st.choice)) top.unshift(st.choice);
+    $('.cats', box).replaceChildren(...top.map(c => catChipEl(c, st.choice === c, () => { st.choice = c; paint(); }, c === sug ? 'sug' : '')),
+      h('button', { class: 'chip link', onclick: () => pickCategory(type, st.choice, c => { st.choice = c; paint(); }) }, 'Усі категорії', icon('chev', 14)));
+    const acts = $('.acts', box);
+    if (acts) acts.replaceChildren(...actions.map(a => h('button', { class: 'chip', 'aria-pressed': String(st.choice === a), onclick: () => { st.choice = a; paint(); } }, a)));
+    const g = $('.go', box);
+    g.textContent = st.choice ? 'Зберегти · ' + st.choice : 'Обери категорію або дію';
+    g.disabled = !st.choice;
+  }
+  async function save() {
+    if (!st.choice) return;
+    if (await edit('inbox', { key: r['Ключ'], fp: r['Відбиток'], choice: st.choice })) closeSheet();
+  }
+  paint();
+}
+function splitFromInbox(r) {
+  const amt = num(r['Сума']), dr = drafts()[r['Ключ']];
+  let parts = null;
+  if (dr) parts = dr.parts;
+  else { try { const d = JSON.parse(r['Розподіл'] || ''); if (d && d.fp === r['Відбиток']) parts = d.parts; } catch (_) {} }
+  const main = r['Категорія / дія'] && r['Категорія / дія'] !== 'Розділити витрату' ? r['Категорія / дія'] : r['Підказка'] || '';
+  openSplit({ key: r['Ключ'], fp: r['Відбиток'], total: Math.round(-amt * 100), cur: r['Валюта'] || 'UAH', desc: r['Опис'], hold: r['Hold'] === true,
+    parts: parts || [{ category: catsOf('Витрата').some(c => c.name === main) ? main : '', amount: '' }] });
+}
+
+/* ---------- Запис журналу ---------- */
+function openTxItem(r) {
+  const type = r['Тип'], src = r['Джерело'], cash = src === 'Готівка', bank = src === 'Банк', sum = num(r['Сума']);
+  const split = r['Розділено'] === true, transfer = type === 'Переказ', key = bank ? r['Ід'] : '';
+  const group = split ? T('recent').filter(x => x['Ід'] === key).sort((a, b) => num(a['Частина']) - num(b['Частина'])) : [r];
+  const f = { cat: r['Категорія'] || '', comment: r['Коментар'] || '', merchant: r['Продавець'] || '', amount: NF2.format(Math.abs(sum)).replace(/\s/g, ''), date: String(r['Дата'] || '').slice(0, 10) };
+  const canCat = !transfer && !split && ['Витрата', 'Дохід'].includes(type);
+  const dr = drafts()[key];
+  const box = sheet(b => {
+    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Закрити' }), h('h2', { text: cash ? 'Готівка' : bank ? 'Банк' : 'Запис' }), h('span')));
+    const body = h('div', { class: 'sbody' });
+    const total = split ? group.reduce((a, x) => a + num(x['Сума']), 0) : sum;
+    body.append(h('div', { class: 'opbig' }, moneyEl(money((type === 'Дохід' ? 1 : -1) * total, { dec: true, sign: type === 'Дохід' })),
+      h('b', { text: transfer ? 'Переказ' + (r['Рахунок отримувача'] ? ' → ' + accShort(r['Рахунок отримувача']) : '') : (r['Продавець'] || r['Категорія'] || '—') }),
+      h('small', { text: [fmtWhen(r['Дата']), accShort(r['Рахунок']), 'рядок ' + r['Рядок']].filter(Boolean).join(' · ') })));
+    if (r['Hold'] === true) body.append(noteEl('warn', 'Hold: сума попередня. Можна змінити категорію або розділити — частини з’являться після проведення.'));
+    if (dr) body.append(noteEl(dr.err ? 'bad' : 'info', dr.err ? 'Розподіл не застосовано: ' + dr.err
+      : dr.applied ? 'Банк змінив суму — частини перераховано пропорційно: ' + dr.parts.map(p => p.category).join(', ') + '.'
+        : 'Після проведення: ' + dr.parts.map(p => p.category + ' ' + showMinor(minor(p.amount))).join(', ') + '.'));
+    if (split) body.append(h('div', { class: 'lbl', text: 'РОЗПОДІЛ' }), h('div', { class: 'card2 list' }, group.map(x =>
+      h('div', { class: 'row tight' }, (() => { const d = h('span', { class: 'dot' }); d.style.background = catColor(x['Категорія']); return d; })(),
+        h('span', { class: 't' }, h('b', { text: x['Категорія'] })), h('span', { class: 'r' }, moneyEl(money(num(x['Сума']), { dec: true })))))));
+    if (canCat) body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }));
+    if (cash) {
+      body.append(h('div', { class: 'lbl', text: 'СУМА Й ДАТА' }),
+        h('div', { class: 'two' },
+          h('label', { class: 'field' }, h('input', { inputmode: 'decimal', value: f.amount, 'aria-label': 'Сума', oninput: e => { f.amount = e.target.value; } })),
+          h('label', { class: 'field' }, h('input', { type: 'date', value: f.date, max: todayIso(), 'aria-label': 'Дата', onchange: e => { f.date = e.target.value; } }))),
+        h('label', { class: 'field' }, h('input', { maxlength: '150', placeholder: 'Продавець', value: f.merchant, 'aria-label': 'Продавець', oninput: e => { f.merchant = e.target.value; } })));
+    }
+    body.append(h('div', { class: 'lbl', text: 'КОМЕНТАР' }),
+      h('label', { class: 'field' }, h('input', { maxlength: '500', placeholder: 'Коментар', value: f.comment, 'aria-label': 'Коментар', oninput: e => { f.comment = e.target.value; } })));
+    if (cash) body.append(h('button', { class: 'row danger del', onclick: del }, h('span', { class: 't' }, h('b', { text: 'Видалити запис' }))));
+    b.append(body);
+    const foot = h('div', { class: 'sfoot' });
+    if (bank && type === 'Витрата' && sum > 0 && !transfer) foot.append(h('button', { class: 'btn soft', onclick: () => splitFromTx(r, group) }, icon('scale', 20), split ? 'Змінити розподіл' : 'Розділити'));
+    foot.append(h('button', { class: 'btn go', onclick: save, text: 'Зберегти' }));
+    b.append(foot);
+  }, { full: true, label: 'Запис' });
+  function paint() {
+    const c = $('.cats', box); if (!c) return;
+    const all = catsOf(type), top = all.slice().sort((a, b) => b.freq - a.freq || a.order - b.order).slice(0, 6).map(x => x.name);
+    if (f.cat && !top.includes(f.cat)) top.unshift(f.cat);
+    c.replaceChildren(...top.map(x => catChipEl(x, f.cat === x, () => { f.cat = x; paint(); })),
+      h('button', { class: 'chip link', onclick: () => pickCategory(type, f.cat, x => { f.cat = x; paint(); }) }, 'Усі категорії', icon('chev', 14)));
+  }
+  const ref = { row: num(r['Рядок']), id: r['Ід'] || '', was: r['Категорія'] || '', sum: sum };
+  async function save() {
+    const p = Object.assign({ op: 'edit' }, ref);
+    if (canCat && f.cat !== ref.was) p.category = f.cat;
+    if (f.comment.trim() !== String(r['Коментар'] || '')) p.comment = f.comment.trim();
+    if (cash) {
+      if (f.merchant.trim() !== String(r['Продавець'] || '')) p.merchant = f.merchant.trim();
+      if (f.date && f.date !== String(r['Дата'] || '').slice(0, 10)) p.date = f.date;
+      const m = minor(f.amount);
+      if (!(m > 0)) { toast('Вкажи суму числом.'); return; }
+      if (m !== Math.round(Math.abs(sum) * 100)) p.amount = fromMinor(m);
+    }
+    if (Object.keys(p).length === 5) { closeSheet(); return; }
+    if (await edit('tx', p)) closeSheet();
+  }
+  function del() {
+    sheet(b2 => b2.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Видалити запис?' }), h('span')),
+      h('div', { class: 'sbody' }, h('p', { text: (r['Категорія'] || '') + ' ' + money(-sum, { dec: true }) + ', ' + fmtWhen(r['Дата']) + '. Рядок у таблиці очиститься; залишок готівки перерахується.' }),
+        h('div', { class: 'bottom' }, h('button', { class: 'btn danger-b', onclick: async () => { if (await edit('tx', Object.assign({ op: 'delete' }, ref), 'Видалено.')) closeSheet(); }, text: 'Видалити' }),
+          h('button', { class: 'btn soft', onclick: e => e.currentTarget.closest('.sheet')._close(), text: 'Скасувати', 'data-autofocus': true })))), { label: 'Видалити', stack: true });
+  }
+  paint();
+}
+function splitFromTx(r, group) {
+  const key = r['Ід'], dr = drafts()[key];
+  const total = Math.round(group.reduce((a, x) => a + num(x['Сума']), 0) * 100);
+  const parts = dr && !dr.applied ? dr.parts : group.map(x => ({ category: x['Категорія'] || '', amount: fromMinor(Math.round(num(x['Сума']) * 100)) }));
+  openSplit({ key, total, cur: r['Валюта'] || 'UAH', desc: r['Продавець'] || r['Категорія'], hold: r['Hold'] === true, parts });
+}
+
+/* ---------- Розподіл суми ---------- */
+function openSplit(o) {
+  const st = { parts: o.parts.map(p => ({ category: p.category || '', amount: p.amount ? String(p.amount).replace('.', ',') : '' })), receipt: null };
+  if (st.parts.length === 1 && !st.parts[0].amount) st.parts[0].amount = '';
+  if (st.parts.length < 2) st.parts.push({ category: '', amount: '' });
+  const box = sheet(b => {
+    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: () => box._close(), text: 'Скасувати' }), h('h2', { text: 'Розділити' }), h('span')));
+    const body = h('div', { class: 'sbody' });
+    body.append(h('div', { class: 'opbig small' }, moneyEl(money(-o.total / 100, { dec: true })), h('b', { text: o.desc || '' })));
+    if (o.hold) body.append(noteEl('warn', 'Операція в Hold: до проведення вона в бюджеті за найбільшою частиною, а розподіл застосується автоматично після проведення.'));
+    body.append(h('div', { class: 'parts' }));
+    body.append(h('div', { class: 'chips' },
+      h('button', { class: 'chip', onclick: () => { st.parts.push({ category: '', amount: '' }); draw(); } }, icon('plus', 16), 'Частина'),
+      h('button', { class: 'chip', onclick: pasteReceipt }, icon('clip', 16), 'Вставити чек')));
+    body.append(h('div', { class: 'receipt' }));
+    b.append(body);
+    b.append(h('div', { class: 'sfoot col' }, h('div', { class: 'rest' }), h('button', { class: 'btn go', onclick: save })));
+  }, { full: true, label: 'Розділити', stack: true });
+
+  function sumMinor() { return st.parts.reduce((a, p) => a + (minor(p.amount) || 0), 0); }
+  function draw() {
+    const wrap = $('.parts', box);
+    wrap.replaceChildren(...st.parts.map((p, i) => {
+      const cat = h('button', { class: 'pcat' + (p.category ? '' : ' empty'), onclick: () => pickCategory('Витрата', p.category, c => { p.category = c; draw(); }) },
+        h('span', { class: 'dot' }), h('span', { class: 'nm', text: p.category || 'Категорія' }), icon('down', 14));
+      cat.firstChild.style.background = p.category ? catColor(p.category) : 'var(--line)';
+      const inp = h('input', { class: 'pamt', inputmode: 'decimal', placeholder: '0', value: p.amount, 'aria-label': 'Сума частини ' + (i + 1),
+        oninput: e => { p.amount = e.target.value.replace(/[^\d,.]/g, ''); foot(); },
+        onfocus: e => { if (!p.amount) { const rest = o.total - sumMinor(); if (rest > 0) { p.amount = fromMinor(rest).replace('.', ','); e.target.value = p.amount; foot(); e.target.select(); } } } });
+      const del = h('button', { class: 'pdel', 'aria-label': 'Прибрати частину', onclick: () => { st.parts.splice(i, 1); if (!st.parts.length) st.parts.push({ category: '', amount: '' }); draw(); } }, '×');
+      return h('div', { class: 'prow' }, cat, inp, del);
+    }));
+    foot();
+    drawReceipt();
+  }
+  function foot() {
+    const s = sumMinor(), rest = o.total - s, cats = st.parts.map(p => p.category);
+    const dup = cats.some((c, i) => c && cats.indexOf(c) !== i);
+    const ok = rest === 0 && st.parts.every(p => p.category && minor(p.amount) > 0) && !dup;
+    const r = $('.rest', box);
+    r.className = 'rest ' + (rest === 0 ? 'good' : 'bad');
+    r.textContent = dup ? 'Категорії мають бути різні — об’єднай однакові частини.' : rest === 0 ? 'Розподілено всю суму' : (rest > 0 ? 'Лишилось розподілити ' : 'Більше за суму на ') + showMinor(Math.abs(rest)) + ' ₴';
+    const g = $('.go', box);
+    g.textContent = ok ? 'Зберегти · ' + st.parts.length + ' ' + (st.parts.length < 5 ? 'частини' : 'частин') : 'Зберегти';
+    g.disabled = !ok;
+  }
+  async function save() {
+    const parts = st.parts.map(p => ({ category: p.category, amount: fromMinor(minor(p.amount)) }));
+    if (st.receipt) rememberReceipt(st.receipt.items);
+    const payload = { key: o.key, parts };
+    if (o.fp) payload.fp = o.fp;
+    if (await edit('split', payload)) closeSheet();
+  }
+
+  /* --- Чек: текст із фото (Live Text) → позиції → категорії → частини --- */
+  async function pasteReceipt() {
+    let text = '';
+    try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (_) { text = ''; }
+    if (!parseReceipt(text).items.length) return askText(text);
+    applyReceipt(text);
+  }
+  function askText(prefill) {
+    sheet(b => {
+      const ta = h('textarea', { class: 'paste tall', placeholder: 'Встав сюди текст чека', 'aria-label': 'Текст чека' });
+      ta.value = prefill || '';
+      b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: e => e.currentTarget.closest('.sheet')._close(), text: 'Скасувати' }), h('h2', { text: 'Текст чека' }),
+        h('button', { class: 'sbtn go', onclick: e => { const t = ta.value; e.currentTarget.closest('.sheet')._close(); applyReceipt(t); }, text: 'Готово' })),
+        h('div', { class: 'sbody' },
+          h('ol', { class: 'steps small' },
+            h('li', {}, h('span', { class: 'k', text: '1' }), h('span', { text: 'Відкрий фото чека або скріншот у «Фото».' })),
+            h('li', {}, h('span', { class: 'k', text: '2' }), h('span', { text: 'Натисни значок тексту в куті (Live Text) → «Скопіювати все».' })),
+            h('li', {}, h('span', { class: 'k', text: '3' }), h('span', { text: 'Повернись сюди й встав текст у поле.' }))),
+          ta));
+    }, { full: true, label: 'Текст чека', stack: true });
+  }
+  function applyReceipt(text) {
+    const r = parseReceipt(text);
+    if (!r.items.length) { toast('Не вдалося знайти позиції з цінами. Спробуй скопіювати текст ще раз.'); return; }
+    const cats = catsOf('Витрата').map(c => c.name), fallback = st.parts.find(p => p.category) ? st.parts.find(p => p.category).category : (cats.includes('Продукти') ? 'Продукти' : cats[0]);
+    r.items.forEach(it => { it.category = guessCategory(it.name, cats) || fallback; });
+    st.receipt = r;
+    partsFromReceipt();
+  }
+  function partsFromReceipt() {
+    const r = st.receipt, by = new Map();
+    for (const it of r.items) by.set(it.category, (by.get(it.category) || 0) + it.minor);
+    const cats = [...by.keys()], want = o.total, sums = cats.map(c => by.get(c));
+    const scaled = scaleMinor(sums, want);
+    st.parts = cats.map((c, i) => ({ category: c, amount: fromMinor(scaled[i]).replace('.', ',') }));
+    r.scaled = sums.reduce((a, v) => a + v, 0) !== want;
+    draw();
+  }
+  function drawReceipt() {
+    const box2 = $('.receipt', box), r = st.receipt;
+    if (!r) { box2.replaceChildren(); return; }
+    const sum = r.items.reduce((a, it) => a + it.minor, 0);
+    box2.replaceChildren(...[
+      h('div', { class: 'lbl', text: 'ПОЗИЦІЇ ЧЕКА · ' + r.items.length }),
+      r.scaled ? h('p', { class: 'hint2', text: 'Чек ' + showMinor(sum) + ' ₴, банк ' + showMinor(o.total) + ' ₴ — частини підігнано пропорційно (знижки, округлення).' }) : null,
+      h('div', { class: 'card2 list' }, r.items.map((it, i) => {
+        const c = h('button', { class: 'pcat small', onclick: () => pickCategory('Витрата', it.category, cat => { it.category = cat; partsFromReceipt(); }) },
+          h('span', { class: 'dot' }), h('span', { class: 'nm', text: it.category }));
+        c.firstChild.style.background = catColor(it.category);
+        return h('div', { class: 'row tight item2' }, h('span', { class: 't' }, h('b', { text: it.name }), c),
+          h('span', { class: 'r' }, showMinor(it.minor)),
+          h('button', { class: 'pdel', 'aria-label': 'Прибрати позицію', onclick: () => { r.items.splice(i, 1); if (r.items.length) partsFromReceipt(); else { st.receipt = null; draw(); } } }, '×'));
+      })),
+      h('p', { class: 'note', text: 'Категорію позиції можна змінити — телефон запам’ятає її для наступних чеків.' })].filter(Boolean));
+  }
+  draw();
+}
+
+/* ---------- Розбір чека ---------- */
+const RC_SKIP = /(сума|разом|всього|до\s*сплати|до\s*оплати|пдв|акциз|решта|готівк|картк|безготів|оплата|касир|кассир|фіск|\bфн\b|\bзн\b|\bпн\b|\bід\b|чек\s*№|чек\s*n|тов\s|тов"|фоп|адреса|дата|час\b|оплачено|бонус|знижка\s*по\s*чеку|discount\s*total|total|subtotal|tax|vat|change|cash|card|visa|master)/i;
+const RC_PRICE = /(?:^|\s)(-?\d{1,6}[.,]\d{2})\s*(?:грн|₴|UAH|uah)?\s*[A-ZА-ЯІЇЄ*]{0,2}\s*$/;
+const RC_QTY = /^\s*(\d+(?:[.,]\d{1,3})?)\s*(?:шт|кг|г|л|уп)?\.?\s*[x×хХX*]\s*(\d{1,6}[.,]\d{2})(?:\s*=?\s*(\d{1,6}[.,]\d{2}))?\s*[A-ZА-ЯІЇЄ]{0,2}\s*$/;
+function parseReceipt(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const items = [];
+  let pend = '', total = null;
+  const isName = s => /[a-zа-яіїєґ]{3,}/i.test(s) && !RC_SKIP.test(s) && !/^\d[\d\s.,:/-]*$/.test(s);
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i];
+    const tot = /^(сума|разом|до\s*сплати|всього|total)(?=[\s:]|$)[^\d-]*(\d{1,6}[.,]\d{2})/i.exec(s);
+    if (tot) { total = Math.round(Number(tot[2].replace(',', '.')) * 100); pend = ''; continue; }
+    const q = RC_QTY.exec(s);
+    if (q) {
+      const val = q[3] ? q[3] : (Number(q[1].replace(',', '.')) * Number(q[2].replace(',', '.'))).toFixed(2);
+      if (pend) { items.push({ name: pend, minor: Math.round(Number(String(val).replace(',', '.')) * 100) }); pend = ''; }
+      continue;
+    }
+    const m = RC_PRICE.exec(s);
+    if (m) {
+      const before = s.slice(0, m.index).replace(/[.\s·:-]+$/, '').trim();
+      const val = Math.round(Number(m[1].replace(',', '.')) * 100);
+      if (/^-/.test(m[1]) && !/знижк|discount|акція/i.test(s) && items.length) { items[items.length - 1].minor += val; pend = ''; continue; }
+      if (/знижк|discount|акція/i.test(s) && val !== 0 && items.length) { items[items.length - 1].minor -= Math.abs(val); pend = ''; continue; }
+      if (RC_SKIP.test(s)) { pend = ''; continue; }
+      const name = isName(before) ? before : pend;
+      if (name && val > 0) { items.push({ name: cleanName(name), minor: val }); pend = ''; }
+      continue;
+    }
+    if (isName(s)) pend = cleanName(s);
+  }
+  const ok = items.filter(it => it.minor > 0 && it.name);
+  return { items: ok, total };
+}
+function cleanName(s) { return String(s).replace(/^\d{3,}\s+/, '').replace(/\s{2,}/g, ' ').slice(0, 80); }
+function itemKey(name) {
+  return String(name || '').toLowerCase().replace(/[’'`"«»]/g, '').replace(/\d+([.,]\d+)?\s*(%|кг|г|гр|л|мл|шт|уп)?/g, ' ')
+    .replace(/[^a-zа-яіїєґ\s]/gi, ' ').split(/\s+/).filter(w => w.length > 2).slice(0, 3).join(' ');
+}
+const RC_RULES = [
+  ['Побутова хімія', /порош|пральн|прання|капсул.*прання|ополіск|відбілюв|засіб|чистил|миюч|domestos|доместос|fairy|фері|persil|ariel|tide|gala|cillit|туалетн.*папір|паперов.*рушн|пакет.*сміт|губк/i],
+  ['Парфумерія / догляд', /шампун|бальзам.*волос|гель.*душ|зубн|дезодор|антиперсп|крем|лосьйон|бритв|gillette|nivea|colgate|прокладк|тампон|ватн/i],
+  ['Алкоголь', /пиво|вино|горілк|коньяк|бренді|віскі|сидр|шампанськ|ігрист|\bром\b|джин|лікер|текіл|настоянк/i],
+  ['Домашні тварини', /корм.*(кот|соб)|наповнювач|whiskas|purina|royal\s*canin|felix|pedigree|friskies|kitekat/i],
+  ['Ліки', /таблет|капсул(?!.*прання)|сироп|мазь|краплі|вітамін/i],
+  ['Товари для дому', /батарей|лампа|лампоч|фольга|пергамент|свічк|контейнер|рукавичк/i]
+];
+function guessCategory(name, cats) {
+  const memo = S.memo || {}, k = itemKey(name);
+  if (k && memo[k] && cats.includes(memo[k])) return memo[k];
+  for (const [c, re] of RC_RULES) if (cats.includes(c) && re.test(name)) return c;
+  return '';
+}
+function rememberReceipt(items) {
+  S.memo = S.memo || {};
+  for (const it of items) { const k = itemKey(it.name); if (k && it.category) S.memo[k] = it.category; }
+  const keys = Object.keys(S.memo);
+  if (keys.length > 2000) for (const k of keys.slice(0, keys.length - 2000)) delete S.memo[k];
+  persist();
+}
+/** Пропорційно на нову суму; залишок округлення — найбільшій частині (як на сервері). */
+function scaleMinor(vals, total) {
+  const sum = vals.reduce((a, v) => a + v, 0);
+  if (!sum || sum === total) return vals.slice();
+  const out = vals.map(v => Math.floor(v * total / sum));
+  let big = 0; vals.forEach((v, i) => { if (v > vals[big]) big = i; });
+  out[big] += total - out.reduce((a, v) => a + v, 0);
+  return out;
+}

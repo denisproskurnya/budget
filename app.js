@@ -1,10 +1,10 @@
-/* Бюджет · мобільний застосунок · М1
- * Головна, План-факт, Поради, «Додати» для готівки, підключення телефона, вхід через Face ID.
+/* Бюджет · мобільний застосунок · М2
+ * Головна, Операції (ops.js), План-факт, Поради, «Додати» для готівки, підключення телефона, вхід через Face ID.
  * Числа рахує таблиця (Mobile_Model, Mobile_Period); застосунок їх лише показує й пояснює.
  */
 'use strict';
 
-const APP = { version: '1.1.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.2.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -50,6 +50,7 @@ const ICONS = {
   coins: '<ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7"/><path d="M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/>'
 };
 function icon(name, size = 22, cls = '') {
@@ -208,7 +209,7 @@ function NOW() {
 
 async function persist() {
   if (S.demo || !S.key) return;
-  const box = await Vault.seal(S.key, { snap: S.snap, ver: S.ver, fetchedAt: S.fetchedAt, queue: S.queue, periods: S.periods });
+  const box = await Vault.seal(S.key, { snap: S.snap, ver: S.ver, fetchedAt: S.fetchedAt, queue: S.queue, periods: S.periods, memo: S.memo || {} });
   await DB.set('state', box);
 }
 async function savePrefs() { if (!S.demo) await DB.set('prefs', S.prefs); }
@@ -335,7 +336,7 @@ function enqueue(action, payload, label) {
   toast('Збережено · ' + label, 'Скасувати', () => {
     const it = S.queue.find(x => x.id === q.id);
     if (it && it.sendAt > Date.now()) { S.queue = S.queue.filter(x => x.id !== q.id); persist(); render(); toast('Скасовано.'); }
-    else toast('Уже надіслано — виправ в «Операціях» таблиці.');
+    else toast('Уже надіслано — виправ у «Операції» → «Журнал».');
   }, APP.holdMs);
 }
 
@@ -368,7 +369,7 @@ function render() {
   const app = $('#app');
   if (!S.snap) return;
   const y = window.scrollY;
-  const scr = ({ plan: renderPlan, tips: renderTips, more: renderMore })[S.tab] || renderHome;
+  const scr = ({ plan: renderPlan, tips: renderTips, more: renderMore, ops: typeof renderOps === 'function' ? renderOps : null })[S.tab] || renderHome;
   const el = scr();
   el.append(navEl());
   app.replaceChildren(el);
@@ -390,11 +391,11 @@ function alertEl(kind, text, act, fn) {
     h('span', { class: 't', text }), act ? h('button', { onclick: fn, text: act }) : null);
 }
 function navEl() {
-  const n = NOW(), tips = insights().filter(x => x.lvl === 'bad').length;
+  const n = NOW(), tips = insights().filter(x => x.lvl === 'bad').length, inbox = typeof opsBadge === 'function' ? opsBadge() : 0;
   const b = (id, label, ic, dot) => h('button', { 'aria-current': S.tab === id ? 'page' : null, 'aria-label': label + (dot ? ', ' + dot + ' важливих' : ''),
     onclick: () => { S.tab = id; window.scrollTo(0, 0); render(); } }, icon(ic, 24), h('span', { text: label }), dot ? h('i', { class: 'dotb', 'aria-hidden': 'true' }) : null);
   return h('nav', { class: 'nav', 'aria-label': 'Розділи' },
-    h('div', { class: 'caps' }, b('home', 'Головна', 'home'), b('plan', 'План-факт', 'chart'), b('tips', 'Поради', 'spark', tips), b('more', 'Ще', 'menu')),
+    h('div', { class: 'caps five' }, b('home', 'Головна', 'home'), b('ops', 'Операції', 'tray', inbox), b('plan', 'План-факт', 'chart'), b('tips', 'Поради', 'spark', tips), b('more', 'Ще', 'menu')),
     h('button', { class: 'fab', 'aria-label': 'Додати операцію', onclick: openAdd }, icon('plus', 26)));
 }
 function attachPeek(root) {
@@ -671,7 +672,7 @@ function insights() {
       'не більше ' + money(rest / daysLeft) + ' на день');
   }
   const unc = rows.find(r => r['Вид'] === 'Стаття' && r['Стаття'] === 'Без категорії');
-  if (unc && num(unc['Факт']) > 0) add('warn', 'tray', 'Без категорії: ' + money(unc['Факт']), 'Ці витрати йдуть із резерву. Признач категорії в таблиці або у Вхідних.', 'признач категорії');
+  if (unc && num(unc['Факт']) > 0) add('warn', 'tray', 'Без категорії: ' + money(unc['Факт']), 'Ці витрати йдуть із резерву. Признач категорії в «Операціях».', 'признач категорії');
   if (['під ризиком', 'вичерпано'].includes(t.res['Статус'])) add(t.res['Статус'] === 'вичерпано' ? 'bad' : 'warn', 'shield', 'Резерв ' + t.res['Статус'],
     'Використано ' + money(t.res['Факт']) + ' з ' + money(t.res['План']) + ', прогноз ' + money(t.res['Прогноз']) + '.', 'прогноз ' + money(t.res['Прогноз']));
   if (t.exp['Статус'] === 'під ризиком') add('bad', 'out', 'Прогноз витрат вищий за план', 'До кінця місяця очікується ' + money(t.exp['Прогноз']) + ' при плані ' + money(t.exp['План']) + '.', 'прогноз ' + money(t.exp['Прогноз'], { k: true }));
@@ -710,7 +711,7 @@ function renderTips() {
   for (const t of all) {
     const tipEl = h('section', { class: 'card tip' }, h('span', { class: 'ico ' + t.lvl }, icon(t.icon, 18)),
       h('div', { class: 't' }, h('b', { text: t.title }), h('p', { text: t.text }),
-        t.act === 'inbox' && link ? h('a', { class: 'act', href: link, target: '_blank', rel: 'noopener' }, 'Відкрити Вхідні', icon('chev', 14)) : null));
+        t.act === 'inbox' ? h('button', { class: 'act', onclick: () => { S.tab = 'ops'; OPS.view = 'inbox'; window.scrollTo(0, 0); render(); } }, 'Відкрити Вхідні', icon('chev', 14)) : null));
     box.append(tipEl);
   }
   scr.append(box);
@@ -972,7 +973,7 @@ async function unlock(err) {
     S.key = key; S.dev = { id: v.id, api: v.api, name: dev.name, paired: dev.paired, mode: dev.mode };
     S.hk = await crypto.subtle.importKey('raw', unb64(v.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     const box = await DB.get('state');
-    if (box) { const st = await Vault.open(key, box); S.snap = st.snap; S.ver = st.ver; S.fetchedAt = st.fetchedAt; S.queue = st.queue || []; S.periods = st.periods || {}; }
+    if (box) { const st = await Vault.open(key, box); S.snap = st.snap; S.ver = st.ver; S.fetchedAt = st.fetchedAt; S.queue = st.queue || []; S.periods = st.periods || {}; S.memo = st.memo || {}; }
     S.prefs.hide = !!S.prefs.hideByDefault;
     document.documentElement.classList.remove('ongate');
     if (S.snap) render(); else $('#app').replaceChildren(h('main', { class: 'screen' }, h('p', { class: 'sub2', text: 'Завантажую дані…' })));
@@ -982,7 +983,7 @@ async function unlock(err) {
     if (err) err.textContent = e.name === 'NotAllowedError' ? 'Face ID скасовано.' : (e.message || 'Не вдалося відкрити.');
   }
 }
-function lock() { S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; closeSheet(); renderLock(); }
+function lock() { S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; S.memo = {}; closeSheet(); renderLock(); }
 async function lockOut(msg) { await DB.clear(); S.key = null; S.hk = null; S.snap = null; closeSheet(); renderPair(msg); }
 document.addEventListener('visibilitychange', () => {
   if (S.demo) return;
@@ -1014,6 +1015,7 @@ function registerSW() {
 async function demoApi(action, p) {
   await new Promise(r => setTimeout(r, 200));
   if (action === 'cash') return { ok: true, msg: 'Операцію записано в таблицю.' };
+  if (['inbox', 'split', 'tx'].includes(action)) return { ok: true, msg: action === 'split' ? 'Розділено на ' + p.parts.length + ' категорії.' : 'Збережено.' };
   if (action === 'period') {
     const f = p.mode === 'month' && p.m === 11 ? 'demo/period-nov.json' : p.mode === 'ytd' ? 'demo/period-ytd.json' : null;
     if (!f) throw new ApiError('net', 'Немає зв’язку');
@@ -1029,7 +1031,8 @@ async function startDemo(q) {
   const v = q.get('demo');
   if (v === 'pair') return renderPair();
   if (v === 'lock') return renderLock();
-  if (['more', 'tips', 'plan'].includes(v)) S.tab = v;
+  if (['more', 'tips', 'plan', 'ops'].includes(v)) S.tab = v;
+  if (v === 'log' || v === 'tx' || v === 'txcash') { S.tab = 'ops'; OPS.view = 'log'; }
   if (v === 'plan2') { S.tab = 'plan'; S.openGroups.add('Харчування'); S.openGroups.add('Супутні витрати'); }
   if (v === 'plannov') { S.tab = 'plan'; S.openGroups.add('Особисті витрати'); await setPeriod({ mode: 'month', y: 2026, m: 11 }); }
   if (v === 'homeytd') await setPeriod({ mode: 'ytd', y: 2026 });
@@ -1043,6 +1046,11 @@ async function startDemo(q) {
     if (v === 'cats') $('.chip.link').click();
   }
   if (v === 'period') pickPeriod();
+  if (v === 'item') openInboxItem(T('inbox')[0]);
+  if (v === 'split' || v === 'receipt') { openInboxItem(T('inbox')[0]); splitFromInbox(T('inbox')[0]); }
+  if (v === 'receipt') { await new Promise(r => setTimeout(r, 50)); $('.sheet:last-of-type .chips .chip:nth-child(2)').click(); await new Promise(r => setTimeout(r, 300)); const ta = $('textarea.paste'); ta.value = await (await fetch('demo/receipt.txt')).text(); $('.sheet:last-of-type .sbtn.go').click(); }
+  if (v === 'tx') openTxItem(T('recent').find(r => r['Джерело'] === 'Банк' && r['Hold'] === true));
+  if (v === 'txcash') openTxItem(T('recent').find(r => r['Джерело'] === 'Готівка'));
   if (v === 'explain') explain('rate');
 }
 
