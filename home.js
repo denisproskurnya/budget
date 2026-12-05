@@ -32,46 +32,77 @@ function budgetHero(cur) {
   const prevRaw = cumulative(dailyExpenses(pm.y, pm.m), pdim);
   const ideal = plan * timeShare, lvl = fact <= ideal * 1.02 ? 'good' : fact <= ideal * 1.12 ? 'warn' : 'bad';
 
-  const hero = h('section', { class: 'hero budget', 'aria-label': 'Бюджет місяця' }, scene(0));
+  const hero = h('section', { class: 'hero budget', 'aria-label': 'Бюджет місяця' }, leatherTop());
   const head = h('div', { class: 'bh' }, h('span', { text: 'Бюджет ' + MONTHS_GEN[m - 1] }), h('span', { class: 'dd', text: 'день ' + day + ' з ' + dim }));
   const big = plan > 0
     ? [h('div', { class: 'big n' }, moneyEl(money(Math.abs(left), { noCur: true })), h('small', { text: '₴' })),
       h('div', { class: 'day', text: left >= 0 ? 'лишилось за планом · ≈ ' + money(left / daysLeft) + ' на день' : 'понад план місяця' })]
     : [h('div', { class: 'big n', text: '—' }), h('div', { class: 'day', text: 'План витрат на цей місяць не задано' })];
-  hero.append(h('div', { class: 'in' }, head, ...big,
-    plan > 0 ? paceChart({ dim, day, plan, line, fc, prev: prevRaw, lvl }) : null,
-    plan > 0 ? h('div', { class: 'pace' },
-      h('span', { class: 'pill ' + lvl, text: 'витрачено ' + Math.round(used * 100) + '% · минуло ' + Math.round(timeShare * 100) + '%' }),
-      h('span', { class: 'pill ' + (over > plan * 0.01 ? 'bad' : 'good'), text: over > plan * 0.01 ? 'прогноз +' + money(over, { k: true }) + ' понад план' : 'прогноз у межах плану' })) : null,
-    h('div', { class: 'bal' },
-      h('div', {}, h('small', { text: 'Гроші зараз' }), h('b', {}, moneyEl(isNum(b.now) ? money(b.now) : '—'))),
-      h('div', {}, h('small', { text: 'На кінець місяця' }), h('b', {}, moneyEl(isNum(b.end) ? '≈ ' + money(b.end) : '—'))))));
+  const overLvl = over > plan * 0.01 ? 'bad' : 'good';
+  hero.append(h('div', { class: 'in' }, head, ...big),
+    h('div', { class: 'bd' + (plan > 0 ? '' : ' np') },
+      plan > 0 ? paceChart({ dim, day, plan, line, fc, prev: prevRaw, prevName: MONTHS[pm.m - 1] }) : null,
+      plan > 0 ? h('div', { class: 'pace' },
+        h('span', { class: 'pill' }, h('i', { class: 'dot ' + lvl }), 'витрачено ' + Math.round(used * 100) + '% · минуло ' + Math.round(timeShare * 100) + '%'),
+        h('span', { class: 'pill' }, h('i', { class: 'dot ' + overLvl }), overLvl === 'bad' ? 'прогноз +' + money(over, { k: true }) + ' понад план' : 'прогноз у межах плану')) : null,
+      h('div', { class: 'bal' },
+        h('div', {}, h('small', { text: 'Гроші зараз' }), h('b', {}, moneyEl(isNum(b.now) ? money(b.now) : '—'))),
+        h('div', {}, h('small', { text: 'На кінець місяця' }), h('b', {}, moneyEl(isNum(b.end) ? '≈ ' + money(b.end) : '—'))))));
   hero.addEventListener('click', e => { if (!e.target.closest('.money.peek')) explainBudget(cur, { plan, fact, fc, left, daysLeft, b }); });
   return hero;
 }
 const MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 
+/** Шкіра з заставки, що «розчиняється» в картку. Шов малюється під фактичну ширину. */
+function leatherTop() {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'stitch'); svg.setAttribute('aria-hidden', 'true');
+  const box = h('div', { class: 'lth', 'aria-hidden': 'true' }, svg);
+  const draw = () => {
+    const w = box.clientWidth, ht = box.clientHeight; if (!w) return;
+    const d = `M12 ${ht - 30} V30 Q12 12 30 12 H${w - 30} Q${w - 12} 12 ${w - 12} 30 V${ht - 30}`;
+    svg.setAttribute('viewBox', `0 0 ${w} ${ht}`);
+    svg.innerHTML = `<path d="${d}" class="st0" transform="translate(0 .8)"/><path d="${d}" class="st1"/>`;
+  };
+  if ('ResizeObserver' in window) new ResizeObserver(draw).observe(box); else requestAnimationFrame(draw);
+  return box;
+}
+
+/** Графік темпу: шкала в тис. ₴, дні, підписи плану, факту й прогнозу просто на лініях. */
 function paceChart(o) {
-  const W = 320, H = 92, NS = 'http://www.w3.org/2000/svg';
-  const max = Math.max(o.plan, o.fc, o.line[o.line.length - 1] || 0, o.prev[o.prev.length - 1] || 0) * 1.05 || 1;
-  const X = dd => (dd - 0) / o.dim * W, Y = v => H - v / max * H;
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 -4 ' + W + ' ' + (H + 8)); svg.setAttribute('class', 'pacechart'); svg.setAttribute('aria-hidden', 'true');
-  const path = (d, cls) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', cls); svg.append(p); return p; };
-  const pts = (arr, x0) => arr.map((v, i) => (i ? 'L' : 'M') + X(x0 + i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
-  path('M0 ' + Y(o.plan).toFixed(1) + ' H' + W, 'pl');                                   // межа плану
-  path('M0 ' + H + ' L' + W + ' ' + Y(o.plan).toFixed(1), 'id');                           // ідеальний темп
-  if (o.prev.length) path(pts(o.prev.map(v => v), 1).replace(/^M[^L]*/, m0 => m0), 'pv'); // минулий місяць
-  const act = [0].concat(o.line);
-  path(pts(act, 0) + ' L' + X(o.day).toFixed(1) + ' ' + H + ' L0 ' + H + ' Z', 'ar ' + o.lvl);
-  path(pts(act, 0), 'ac ' + o.lvl);
-  path('M' + X(o.day).toFixed(1) + ' ' + Y(o.line[o.day - 1] || 0).toFixed(1) + ' L' + W + ' ' + Y(o.fc).toFixed(1), 'fc');
-  const dot = document.createElementNS(NS, 'circle');
-  dot.setAttribute('cx', X(o.day).toFixed(1)); dot.setAttribute('cy', Y(o.line[o.day - 1] || 0).toFixed(1)); dot.setAttribute('r', '4'); dot.setAttribute('class', 'dt ' + o.lvl);
-  svg.append(dot);
+  const W = 340, H = 150, L = 4, R = 48, T = 16, B = 22, iw = W - L - R, ih = H - T - B;
+  const fact = o.line[o.day - 1] || 0;
+  const top = Math.max(o.plan, o.fc, fact, o.prev[o.prev.length - 1] || 0) * 1.06 || 1;
+  const raw = top / 3.2, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(v => v >= raw);
+  const max = Math.ceil(top / step) * step;
+  const X = d => L + d / o.dim * iw, Y = v => T + ih - v / max * ih, f1 = v => v.toFixed(1);
+  const tl = v => !v ? '0' : v >= 1000 ? (v % 1000 ? NF1.format(v / 1000) : NF0.format(v / 1000)) + ' тис.' : NF0.format(v);
+  const pts = (arr, x0) => arr.map((v, i) => (i ? 'L' : 'M') + f1(X(Math.min(o.dim, x0 + i))) + ' ' + f1(Y(v))).join(' ');
+  let g = '<defs><linearGradient id="pcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0"/><stop offset="1" class="g1"/></linearGradient></defs>';
+  for (let v = 0; v <= max + 1e-6; v += step) g += `<line x1="${L}" x2="${L + iw}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" class="gr"/><text x="${W - 2}" y="${f1(Y(v) + 4)}" class="ax e">${tl(v)}</text>`;
+  if (o.prev.length) g += `<path d="${pts(o.prev, 1)}" class="pv"/>`;
+  g += `<path d="M${X(0)} ${f1(Y(0))} L${f1(X(o.dim))} ${f1(Y(o.plan))}" class="id"/>`;
+  g += `<path d="M${L} ${f1(Y(o.plan))} H${L + iw}" class="pl"/><text x="${L + 2}" y="${f1(Y(o.plan) - 6)}" class="lb pl">план ${NF0.format(Math.round(o.plan))}</text>`;
+  const act = pts([0].concat(o.line), 0);
+  g += `<path d="${act} L${f1(X(o.day))} ${f1(Y(0))} Z" class="ar"/>`;
+  g += `<path d="M${f1(X(o.day))} ${f1(Y(fact))} L${f1(X(o.dim))} ${f1(Y(o.fc))}" class="fc"/>`;
+  g += `<path d="${act}" class="ac"/><line x1="${f1(X(o.day))}" x2="${f1(X(o.day))}" y1="${T}" y2="${T + ih}" class="gr"/>`;
+  g += `<circle cx="${f1(X(o.day))}" cy="${f1(Y(fact))}" r="5.5" class="dt"/>`;
+  const left = X(o.day) > 70;
+  g += `<text x="${f1(X(o.day) + (left ? -3 : 9))}" y="${f1(Y(fact) - 11)}" class="lb v${left ? ' e' : ''}">${NF0.format(Math.round(fact))}</text>`;
+  // Підпис прогнозу — над точкою, а якщо там лінія плану — під точкою.
+  let fy = Y(o.fc) - 9; if (Math.abs(fy - 4 - Y(o.plan)) < 12 || fy < 11) fy = Y(o.fc) + 17;
+  g += `<circle cx="${f1(X(o.dim))}" cy="${f1(Y(o.fc))}" r="4" class="fd"/><text x="${f1(X(o.dim) - 4)}" y="${f1(fy)}" class="lb f e">прогноз ${NF0.format(Math.round(o.fc))}</text>`;
+  for (const d of [1, 10, 20, o.dim]) if (Math.abs(d - o.day) > 2) g += `<text x="${f1(X(d))}" y="${H - 5}" class="ax m">${d}</text>`;
+  g += `<text x="${f1(X(o.day))}" y="${H - 5}" class="ax m td">${o.day}</text>`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'pacechart'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = g;
   return h('div', { class: 'pacew' }, svg, h('div', { class: 'leg' },
-    h('span', {}, h('i', { class: 'l ac' }), 'витрати'), h('span', {}, h('i', { class: 'l id' }), 'рівномірно до плану'),
-    o.prev.length ? h('span', {}, h('i', { class: 'l pv' }), 'минулий місяць') : null));
+    h('span', {}, h('i', { class: 'l ac' }), 'витрати'), h('span', {}, h('i', { class: 'l id' }), 'рівномірно'),
+    o.prev.length ? h('span', {}, h('i', { class: 'l pv' }), o.prevName || 'минулий місяць') : null,
+    h('span', {}, h('i', { class: 'l fc' }), 'прогноз')));
 }
 
 function explainBudget(cur, o) {
