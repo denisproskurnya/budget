@@ -113,7 +113,7 @@ function inboxRowEl(r, draft) {
   const sub = [fmtWhen(r['Час']), accShort(r['Рахунок'])].filter(Boolean).join(' · ');
   const tagTxt = hold ? 'Hold' : /^Тест/.test(status) ? 'тест' : choice ? 'перевірити' : '';
   const b = h('button', { class: 'row' + (isPending(r['Ключ']) ? ' pending' : ''), onclick: () => openInboxItem(r) },
-    h('span', { class: 'ico ' + (amt < 0 ? '' : 'good') }, icon(amt < 0 ? 'out' : 'inn', 18)),
+    h('span', { class: 'ico ' + (amt < 0 ? '' : 'good') }, icon(amt < 0 ? 'inn' : 'out', 18)),
     h('span', { class: 't' }, h('b', { text: r['Опис'] || '—' }), h('small', { text: sub }),
       choice || sug || draft ? h('small', { class: 'hintline' }, choice ? choice : draft ? 'розподіл на ' + draft.parts.length : 'підказка: ' + sug) : null),
     h('span', { class: 'r' }, moneyEl(money(amt, { dec: true, sign: true })), tagTxt ? h('small', { class: hold ? 'warn' : 'bad', text: tagTxt }) : null));

@@ -1,0 +1,212 @@
+/* Бюджет · Головна (М4): бюджет місяця з темпом (лінія витрат, як у найкращих застосунках), гроші зараз і на кінець,
+ * сальдо з урахуванням залишків, розшифровки «Рік і капітал», свайп униз — синхронізація з таблицею та Monobank.
+ */
+'use strict';
+
+/* ---------- Дані ---------- */
+function dailyExpenses(y, m) {
+  const out = new Map(), pre = y + '-' + String(m).padStart(2, '0');
+  for (const r of T('recent')) {
+    if (r['Тип'] !== 'Витрата' || String(r['Дата'] || '').slice(0, 7) !== pre) continue;
+    const d = Number(String(r['Дата']).slice(8, 10));
+    out.set(d, (out.get(d) || 0) + num(r['Сума UAH']));
+  }
+  return out;
+}
+function cumulative(map, days) { let s = 0; const a = []; for (let d = 1; d <= days; d++) { s += map.get(d) || 0; a.push(s); } return a; }
+function balNow() {
+  const n = NOW();
+  return { start: (n.bal_start || {}).v, now: (n.bal_now || {}).v, end: (n.bal_end || {}).v };
+}
+
+/* ---------- Головний блок: бюджет місяця ---------- */
+function budgetHero(cur) {
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth() + 1, dim = new Date(y, m, 0).getDate(), day = d.getDate();
+  const plan = num(cur.exp['План']), fact = num(cur.exp['Факт']), fc = num(cur.exp['Прогноз']);
+  const left = plan - fact, daysLeft = dim - day + 1, used = plan > 0 ? fact / plan : null, timeShare = day / dim;
+  const over = fc - plan, b = balNow();
+  // Лінія витрат: розподіл по днях — з журналу, сума — як у План-факті.
+  const raw = cumulative(dailyExpenses(y, m), day), scale = raw[day - 1] > 0 ? fact / raw[day - 1] : 1;
+  const line = raw.map(v => v * scale);
+  const pm = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 }, pdim = new Date(pm.y, pm.m, 0).getDate();
+  const prevRaw = cumulative(dailyExpenses(pm.y, pm.m), pdim);
+  const ideal = plan * timeShare, lvl = fact <= ideal * 1.02 ? 'good' : fact <= ideal * 1.12 ? 'warn' : 'bad';
+
+  const hero = h('section', { class: 'hero budget', 'aria-label': 'Бюджет місяця' }, scene(0));
+  const head = h('div', { class: 'bh' }, h('span', { text: 'Бюджет ' + MONTHS_GEN[m - 1] }), h('span', { class: 'dd', text: 'день ' + day + ' з ' + dim }));
+  const big = plan > 0
+    ? [h('div', { class: 'big n' }, moneyEl(money(Math.abs(left), { noCur: true })), h('small', { text: '₴' })),
+      h('div', { class: 'day', text: left >= 0 ? 'лишилось за планом · ≈ ' + money(left / daysLeft) + ' на день' : 'понад план місяця' })]
+    : [h('div', { class: 'big n', text: '—' }), h('div', { class: 'day', text: 'План витрат на цей місяць не задано' })];
+  hero.append(h('div', { class: 'in' }, head, ...big,
+    plan > 0 ? paceChart({ dim, day, plan, line, fc, prev: prevRaw, lvl }) : null,
+    plan > 0 ? h('div', { class: 'pace' },
+      h('span', { class: 'pill ' + lvl, text: 'витрачено ' + Math.round(used * 100) + '% · минуло ' + Math.round(timeShare * 100) + '%' }),
+      h('span', { class: 'pill ' + (over > plan * 0.01 ? 'bad' : 'good'), text: over > plan * 0.01 ? 'прогноз +' + money(over, { k: true }) + ' понад план' : 'прогноз у межах плану' })) : null,
+    h('div', { class: 'bal' },
+      h('div', {}, h('small', { text: 'Гроші зараз' }), h('b', {}, moneyEl(isNum(b.now) ? money(b.now) : '—'))),
+      h('div', {}, h('small', { text: 'На кінець місяця' }), h('b', {}, moneyEl(isNum(b.end) ? '≈ ' + money(b.end) : '—'))))));
+  hero.addEventListener('click', e => { if (!e.target.closest('.money.peek')) explainBudget(cur, { plan, fact, fc, left, daysLeft, b }); });
+  return hero;
+}
+const MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+
+function paceChart(o) {
+  const W = 320, H = 92, NS = 'http://www.w3.org/2000/svg';
+  const max = Math.max(o.plan, o.fc, o.line[o.line.length - 1] || 0, o.prev[o.prev.length - 1] || 0) * 1.05 || 1;
+  const X = dd => (dd - 0) / o.dim * W, Y = v => H - v / max * H;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 -4 ' + W + ' ' + (H + 8)); svg.setAttribute('class', 'pacechart'); svg.setAttribute('aria-hidden', 'true');
+  const path = (d, cls) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', cls); svg.append(p); return p; };
+  const pts = (arr, x0) => arr.map((v, i) => (i ? 'L' : 'M') + X(x0 + i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
+  path('M0 ' + Y(o.plan).toFixed(1) + ' H' + W, 'pl');                                   // межа плану
+  path('M0 ' + H + ' L' + W + ' ' + Y(o.plan).toFixed(1), 'id');                           // ідеальний темп
+  if (o.prev.length) path(pts(o.prev.map(v => v), 1).replace(/^M[^L]*/, m0 => m0), 'pv'); // минулий місяць
+  const act = [0].concat(o.line);
+  path(pts(act, 0) + ' L' + X(o.day).toFixed(1) + ' ' + H + ' L0 ' + H + ' Z', 'ar ' + o.lvl);
+  path(pts(act, 0), 'ac ' + o.lvl);
+  path('M' + X(o.day).toFixed(1) + ' ' + Y(o.line[o.day - 1] || 0).toFixed(1) + ' L' + W + ' ' + Y(o.fc).toFixed(1), 'fc');
+  const dot = document.createElementNS(NS, 'circle');
+  dot.setAttribute('cx', X(o.day).toFixed(1)); dot.setAttribute('cy', Y(o.line[o.day - 1] || 0).toFixed(1)); dot.setAttribute('r', '4'); dot.setAttribute('class', 'dt ' + o.lvl);
+  svg.append(dot);
+  return h('div', { class: 'pacew' }, svg, h('div', { class: 'leg' },
+    h('span', {}, h('i', { class: 'l ac' }), 'витрати'), h('span', {}, h('i', { class: 'l id' }), 'рівномірно до плану'),
+    o.prev.length ? h('span', {}, h('i', { class: 'l pv' }), 'минулий місяць') : null));
+}
+
+function explainBudget(cur, o) {
+  sheet(box => box.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Бюджет місяця' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })),
+    h('div', { class: 'sbody' }, h('div', { class: 'card2 list' },
+      kvRow('План витрат (з резервом)', money(o.plan)), kvRow('Витрачено', money(o.fact)), kvRow('Лишилось за планом', money(o.left), o.left < 0 ? 'bad' : ''),
+      kvRow('На день до кінця місяця', money(Math.max(0, o.left) / o.daysLeft)), kvRow('Прогноз витрат', money(o.fc), o.fc > o.plan ? 'bad' : 'good'),
+      kvRow('Гроші зараз', isNum(o.b.now) ? money(o.b.now) : '—'), kvRow('Гроші на кінець, прогноз', isNum(o.b.end) ? money(o.b.end) : '—', num(o.b.end) < 0 ? 'bad' : ''),
+      kvRow('Гроші на початок', isNum(o.b.start) ? money(o.b.start) : 'історія ще збирається')),
+      h('p', { class: 'muted small', text: 'Лінія — твої витрати від 1-го числа; пунктир — рівномірний темп до плану; від сьогодні — прогноз План-факту (фіксовані платежі, гнучкі статті й резерв). Гроші — поточні рахунки й готівка; на кінець = зараз + ще очікувані доходи − ще очікувані витрати. Накопичення сюди не входять.' }))),
+  { label: 'Бюджет місяця' });
+}
+function kvRow(k, v, cls) { return h('div', { class: 'kv' }, h('span', { text: k }), h('span', { class: cls || '', text: v })); }
+
+/* ---------- Розшифровки «Рік і капітал» ---------- */
+function drillFunds() {
+  const n = NOW(), acc = T('accounts').filter(a => a['Ключ'] && num(a['Екв. UAH']) !== 0);
+  const groups = new Map();
+  for (const a of acc) { const g = a['Призначення'] || 'Інше'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a); }
+  const order = ['Поточні кошти', 'Цільові накопичення', 'Довгострокові заощадження'];
+  const keys = [...groups.keys()].sort((a, b) => (order.indexOf(a) + 9) % 12 - (order.indexOf(b) + 9) % 12);
+  sheet(box => {
+    box.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Власні кошти' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })));
+    const body = h('div', { class: 'sbody' }, h('div', { class: 'opbig small' }, moneyEl(money((n.funds || {}).v)), h('small', { text: (n.funds || {}).t || '' })));
+    for (const g of keys) {
+      const list = groups.get(g).sort((a, b) => num(b['Екв. UAH']) - num(a['Екв. UAH'])), sum = list.reduce((s, a) => s + num(a['Екв. UAH']), 0);
+      body.append(h('div', { class: 'sec' }, h('h3', { text: g }), h('b', { class: 'small' }, moneyEl(money(sum)))),
+        h('div', { class: 'card2 list' }, list.map(a => h('div', { class: 'row tight' },
+          h('span', { class: 't' }, h('b', { text: a['Назва'] || a['Ключ'] }), h('small', { text: [a['Вид'], a['Валюта'] !== 'UAH' ? NF2.format(num(a['Залишок'])) + ' ' + a['Валюта'] : '', a['Стан']].filter(Boolean).join(' · ') })),
+          h('span', { class: 'r' }, moneyEl(money(a['Екв. UAH'])))))));
+    }
+    body.append(h('p', { class: 'muted small', text: 'Валютні рахунки — за курсом НБУ на сьогодні. Кредитний ліміт не враховано.' }));
+    box.append(body);
+  }, { full: true, label: 'Власні кошти' });
+}
+
+function barsSvg(vals, opts) {
+  const NS = 'http://www.w3.org/2000/svg', W = 320, H = 120, n = vals.length, svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + (H + 18)); svg.setAttribute('class', 'bars2');
+  const max = Math.max(1, ...vals.map(v => Math.abs(v.v)), ...(opts.line || []).map(Math.abs)), min = Math.min(0, ...vals.map(v => v.v));
+  const span = max - min, Y = v => H - (v - min) / span * H, bw = W / n;
+  vals.forEach((v, i) => {
+    const r = document.createElementNS(NS, 'rect'), y0 = Y(Math.max(0, v.v)), y1 = Y(Math.min(0, v.v));
+    r.setAttribute('x', (i * bw + bw * 0.18).toFixed(1)); r.setAttribute('width', (bw * 0.64).toFixed(1));
+    r.setAttribute('y', y0.toFixed(1)); r.setAttribute('height', Math.max(1, y1 - y0).toFixed(1)); r.setAttribute('rx', '3');
+    r.setAttribute('class', 'b ' + (v.cls || ''));
+    svg.append(r);
+    const t = document.createElementNS(NS, 'text'); t.setAttribute('x', (i * bw + bw / 2).toFixed(1)); t.setAttribute('y', String(H + 14)); t.textContent = v.label;
+    svg.append(t);
+  });
+  if (opts.line) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', opts.line.map((v, i) => (i ? 'L' : 'M') + (i * bw + bw / 2).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ')); p.setAttribute('class', 'ln');
+    svg.append(p);
+  }
+  if (min < 0) { const z = document.createElementNS(NS, 'path'); z.setAttribute('d', 'M0 ' + Y(0).toFixed(1) + ' H' + W); z.setAttribute('class', 'zero'); svg.append(z); }
+  return svg;
+}
+const monShort = ym => new Date(ym + '-15').toLocaleDateString('uk-UA', { month: 'short' }).replace('.', '');
+
+function drillRate() {
+  const n = NOW(), s = (S.snap.series || {}).months || [], tgt = num((n.rate_target || {}).v);
+  const closed = s.filter(x => !x.open).slice(-12);
+  sheet(box => {
+    box.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Норма заощадження' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })));
+    const body = h('div', { class: 'sbody' }, h('div', { class: 'opbig small' }, h('b', { class: 'n', text: pct((n.rate || {}).v) }), h('small', { text: (n.rate || {}).t || '' })));
+    if (closed.length) {
+      body.append(h('div', { class: 'lbl', text: 'ЗАОЩАДЖЕНО ЗА МІСЯЦЬ, ₴' }),
+        h('div', { class: 'card2 chartbox' }, barsSvg(closed.map(x => { const sv = x.inc - x.exp, r = x.inc > 0 ? sv / x.inc : null;
+          return { v: sv, label: monShort(x.ym), cls: sv < 0 ? 'bad' : r !== null && r >= tgt ? 'good' : 'warn' }; }), {})),
+        h('div', { class: 'card2 list' }, closed.slice().reverse().map(x => { const sv = x.inc - x.exp, r = x.inc > 0 ? sv / x.inc : null;
+          return h('div', { class: 'row tight' }, h('span', { class: 't' }, h('b', { text: cap(new Date(x.ym + '-15').toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' })) }),
+            h('small', { text: 'доходи ' + money(x.inc) + ' · витрати ' + money(x.exp) })), h('span', { class: 'r ' + (sv < 0 ? 'bad' : r >= tgt ? 'good' : 'warn') },
+            moneyEl(money(sv, { sign: true })), h('small', { text: r === null ? '—' : Math.round(r * 100) + '%' }))); })));
+    }
+    body.append(h('p', { class: 'muted small', text: 'Заощаджено = доходи − витрати місяця за журналом. Зелений — норма не нижча за ціль ' + Math.round(tgt * 100) + '%, жовтий — нижча, червоний — витрати більші за доходи.' }));
+    box.append(body);
+  }, { full: true, label: 'Норма заощадження' });
+}
+
+function drillWage() {
+  const n = NOW(), w = ((S.snap.series || {}).wage || []).slice(-12);
+  sheet(box => {
+    box.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Реальна ЗП' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })));
+    const body = h('div', { class: 'sbody' }, h('div', { class: 'opbig small' }, moneyEl(money((n.wage || {}).v)), h('small', { text: (n.wage || {}).t || '' })));
+    if (w.length) {
+      body.append(h('div', { class: 'lbl', text: 'У ЦІНАХ СІЧНЯ 2026 · ЛІНІЯ — НОМІНАЛ' }),
+        h('div', { class: 'card2 chartbox' }, barsSvg(w.map(x => ({ v: x.real, label: monShort(x.ym), cls: 'good' })), { line: w.map(x => x.nominal) })),
+        h('div', { class: 'card2 list' }, w.slice().reverse().map(x => h('div', { class: 'row tight' },
+          h('span', { class: 't' }, h('b', { text: cap(new Date(x.ym + '-15').toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' })) }), h('small', { text: 'номінал ' + money(x.nominal) })),
+          h('span', { class: 'r' }, moneyEl(money(x.real)))))));
+    } else body.append(h('p', { class: 'muted', text: 'Динаміка з’явиться після оновлення скрипта в таблиці.' }));
+    body.append(h('p', { class: 'muted small', text: EXPLAIN.wage[2] }));
+    box.append(body);
+  }, { full: true, label: 'Реальна ЗП' });
+}
+
+/* ---------- Свайп униз: синхронізація ---------- */
+function attachPull() {
+  if (S.pullOn) return; S.pullOn = true;
+  let y0 = null, dy = 0, ind = null;
+  const reset = () => { y0 = null; dy = 0; if (ind && !S.syncing) { ind.remove(); ind = null; } };
+  window.addEventListener('touchstart', e => {
+    if (!S.hk || window.scrollY > 0 || $('.sheet') || S.syncing || !['home', 'ops', 'plan', 'goals'].includes(S.tab)) return;
+    y0 = e.touches[0].clientY;
+  }, { passive: true });
+  window.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) return;
+    if (!ind) { ind = h('div', { class: 'ptr' }, h('span', { class: 'spin' }), h('span', { class: 't' })); document.body.append(ind); }
+    const k = Math.min(1, dy / 90);
+    ind.style.transform = 'translate(-50%,' + (Math.min(dy, 110) * 0.6) + 'px)'; ind.style.opacity = String(k);
+    ind.classList.toggle('ready', dy > 90);
+    ind.lastChild.textContent = dy > 90 ? 'Відпусти — оновлю з банком' : 'Потягни, щоб оновити';
+  }, { passive: true });
+  window.addEventListener('touchend', () => { if (y0 !== null && dy > 90) syncNow(ind); else reset(); y0 = null; dy = 0; }, { passive: true });
+}
+async function syncNow(ind) {
+  if (S.syncing) return;
+  S.syncing = true;
+  if (ind) { ind.classList.add('busy'); ind.lastChild.textContent = 'Оновлюю…'; }
+  try {
+    const j = await api('sync', {});
+    applySnap(j); await persist();
+    for (const k of Object.keys(S.periods)) if (S.periods[k].current) delete S.periods[k];
+    toast(j.msg || 'Оновлено.', null, null, 4200);
+    if (j.started) { clearTimeout(S.syncTimer); S.syncTimer = setTimeout(() => refresh(true), 100000); }
+  } catch (e) {
+    if (e.code === 'auth') return lockOut('Телефон відключено в таблиці. Підключи його знову.');
+    toast(e.code === 'net' ? 'Немає зв’язку.' : /Невідома дія/.test(e.message) ? 'Онови Mobile.gs у таблиці, щоб синхронізувати банк.' : e.message);
+    if (/Невідома дія/.test(e.message || '')) refresh(true);
+  } finally {
+    S.syncing = false;
+    const el = $('.ptr'); if (el) el.remove();
+    S.keepScroll = true; render();
+  }
+}

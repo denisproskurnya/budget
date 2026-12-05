@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.4.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.5.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -478,28 +478,14 @@ function renderHome() {
   const pend = S.queue.filter(x => x.state === 'pending');
   if (pend.length) scr.append(alertEl('info', S.offline ? 'Немає зв’язку — ' + plural(pend.length, 'запис', 'записи', 'записів') + ' у черзі, надішлеться сам.' : 'Надсилається ' + plural(pend.length, 'запис', 'записи', 'записів') + '…'));
 
-  // Краєвид: можна витратити (завжди поточний місяць)
-  const safe = n.safe || {}, sd = n.safe_day || {}, lim = n.safe_limit || {};
-  const plan = num(cur.exp['План']), fact = num(cur.exp['Факт']), left = plan > 0 ? Math.max(0, (plan - fact) / plan) : null;
-  const hero = h('section', { class: 'hero', 'aria-label': 'Можна витратити' }, scene(0));
-  const inner = h('div', { class: 'in' },
-    h('div', { class: 'hl', text: safe.t || 'Можна витратити до кінця місяця' }),
-    h('div', { class: 'big n' }, moneyEl(money(safe.v, { noCur: true })), h('small', { text: '₴' })),
-    h('div', { class: 'day' }, '≈ ', moneyEl(money(sd.v)), ' на день'));
-  if (left !== null) {
-    const bw = h('div', { class: 'barw', role: 'img', 'aria-label': 'Запас плану ' + Math.round(left * 100) + ' відсотків, за днями — ' + Math.round((1 - day / dim) * 100) });
-    const fi = h('i'); fi.style.width = left * 100 + '%'; const mk = h('b'); mk.style.left = (1 - day / dim) * 100 + '%';
-    bw.append(fi, mk); inner.append(bw);
-    inner.append(h('div', { class: 'cap' }, h('span', {}, 'запас плану ', pct(left, 0)), h('span', { text: 'день ' + day + ' з ' + dim })));
-  }
-  if (lim.t) inner.append(h('div', { class: 'lim', text: cap(lim.t) }));
-  hero.append(inner); scr.append(hero);
+  // Головний блок: бюджет місяця, темп, гроші зараз і на кінець (home.js)
+  scr.append(budgetHero(cur));
 
   // Період: чотири картки
   const p = period(), pd = periodData(p);
   scr.append(h('div', { class: 'sec' }, h('h2', { text: isCurrent(p) ? 'Цей місяць' : 'Період' }), periodPill()));
   const wrap = h('div', { class: S.loadingPeriod ? 'loading' : '' });
-  if (pd) wrap.append(periodCards(totals(table(pd.month)), p, isCurrent(p) ? (day / dim) : null));
+  if (pd) wrap.append(periodCards(totals(table(pd.month)), p, isCurrent(p) ? (day / dim) : null, isCurrent(p) ? balNow() : (pd.bal || {})));
   else wrap.append(h('div', { class: 'card', style: null }, h('div', { class: 'tipshort' }, h('span', { class: 'spin' }), h('span', { class: 't', text: 'Завантажую ' + periodName(p) + '…' }))));
   scr.append(wrap);
 
@@ -535,7 +521,8 @@ function renderHome() {
   // Рік і капітал
   scr.append(h('div', { class: 'sec' }, h('h2', { text: 'Рік і капітал' })));
   const rate = n.rate || {}, eac = n.eac || {}, funds = n.funds || {}, wage = n.wage || {}, tgt = (n.rate_target || {}).v;
-  const mini = (ic, k, v, note, lvl, ex) => h('button', { class: 'card kpi', onclick: () => explain(ex) },
+  const drill = { funds: drillFunds, rate: drillRate, wage: drillWage };
+  const mini = (ic, k, v, note, lvl, ex) => h('button', { class: 'card kpi', onclick: () => (drill[ex] || explain)(ex) },
     h('div', { class: 'head' }, h('span', { class: 'ico' }, icon(ic, 16)), k), h('div', { class: 'v n' }, moneyEl(v)),
     note ? h('div', { class: 'st ' + lvlOf(lvl), text: note }) : null);
   scr.append(h('div', { class: 'strip' },
@@ -544,15 +531,9 @@ function renderHome() {
     mini('scale', 'Прогноз витрат року', money(eac.v, { k: true }), isNum((n.eac_plan || {}).v) ? 'план ' + money(n.eac_plan.v, { k: true }) : eac.t, eac.l, 'eac'),
     mini('leaf', 'Реальна ЗП', money(wage.v), wage.t, wage.l, 'wage')));
 
-  // Вхідні
-  const inbox = num((n.inbox || {}).v), hold = num((n.hold || {}).v), link = S.snap.links && S.snap.links.inbox;
-  const inboxTxt = inbox > 0 ? plural(inbox, 'операція', 'операції', 'операцій') + ' на рішення' : 'Вхідні розібрано';
-  const row = [h('span', { class: 'ico' }, icon('tray', 18)), h('span', { class: 't' }, h('b', { text: inboxTxt }), h('small', { text: hold ? 'у Hold ' + plural(hold, 'операція', 'операції', 'операцій') + ' — суми попередні' : 'банк синхронізовано' })), link ? icon('chev', 16, 'chev') : null];
-  scr.append(h('div', { class: 'card list', style: null }, link ? h('a', { class: 'row', href: link, target: '_blank', rel: 'noopener' }, row) : h('div', { class: 'row' }, row)));
-  scr.lastChild.style.marginTop = '12px';
   return scr;
 }
-function periodCards(t, p, dayShare) {
+function periodCards(t, p, dayShare, bal) {
   const e = t.exp, i = t.inc, r = t.res, s = t.sal;
   const k = (ic, title, v, of, share, lvl, st, mark) => h('div', { class: 'card kpi' },
     h('div', { class: 'head' }, h('span', { class: 'ico ' + (lvl === 'none' ? '' : lvl) }, icon(ic, 16)), title),
@@ -562,10 +543,13 @@ function periodCards(t, p, dayShare) {
   const rp = num(r['План']), rf = num(r['Факт']);
   const sp = num(s['План']), sf = isCurrent(p) ? num(s['Прогноз']) : num(s['Факт']);
   return h('div', { class: 'grid2' },
-    k('out', 'Витрати', money(ef), 'з ' + money(ep) + (isCurrent(p) ? ' · прогноз ' + money(e['Прогноз'], { k: true }) : ''), ep ? ef / ep : null, stLvl(e['Статус']), e['Статус'], dayShare),
-    k('inn', 'Доходи', money(ifc), 'з ' + money(ip), ip ? ifc / ip : null, stLvl(i['Статус']), i['Статус']),
-    k('scale', isCurrent(p) ? 'Сальдо · прогноз' : 'Сальдо', money(sf, { sign: true }), 'план ' + money(sp, { sign: true }), null, stLvl(s['Статус']),
-      s['Статус'] ? s['Статус'] + (sf - sp ? ' на ' + money(Math.abs(sf - sp)) : '') : ''),
+    k('inn', 'Витрати', money(ef), 'з ' + money(ep) + (isCurrent(p) ? ' · прогноз ' + money(e['Прогноз'], { k: true }) : ''), ep ? ef / ep : null, stLvl(e['Статус']), e['Статус'], dayShare),
+    k('out', 'Доходи', money(ifc), 'з ' + money(ip), ip ? ifc / ip : null, stLvl(i['Статус']), i['Статус']),
+    bal && isNum(bal.end)
+      ? k('scale', isCurrent(p) ? 'Гроші на кінець · прогноз' : 'Гроші на кінець', money(bal.end), 'сальдо періоду ' + money(sf, { sign: true }) + ' · план ' + money(sp, { sign: true }), null,
+        num(bal.end) < 0 ? 'bad' : stLvl(s['Статус']), isNum(bal.now) && isCurrent(p) ? 'зараз ' + money(bal.now) : isNum(bal.start) ? 'на початок ' + money(bal.start) : '')
+      : k('scale', isCurrent(p) ? 'Сальдо · прогноз' : 'Сальдо', money(sf, { sign: true }), 'план ' + money(sp, { sign: true }), null, stLvl(s['Статус']),
+        s['Статус'] ? s['Статус'] + (sf - sp ? ' на ' + money(Math.abs(sf - sp)) : '') : ''),
     k('shield', 'Резерв', money(rf), 'з ' + money(rp), rp ? rf / rp : null, stLvl(r['Статус']), r['Статус'], dayShare));
 }
 const EXPLAIN = {
@@ -991,6 +975,7 @@ async function unlock(err, auto) {
     const box = await DB.get('state');
     if (box) { const st = await Vault.open(key, box); S.snap = st.snap; S.ver = st.ver; S.fetchedAt = st.fetchedAt; S.queue = st.queue || []; S.periods = st.periods || {}; S.memo = st.memo || {}; }
     S.prefs.hide = !!S.prefs.hideByDefault;
+    if (typeof attachPull === 'function') attachPull();
     document.documentElement.classList.remove('ongate');
     if (S.snap) render(); else $('#app').replaceChildren(h('main', { class: 'screen' }, h('p', { class: 'sub2', text: 'Завантажую дані…' })));
     if (location.hash === '#add' && S.snap) { history.replaceState(null, '', location.pathname); openAdd(); }
@@ -1058,6 +1043,10 @@ async function startDemo(q) {
   if (v === 'pair') return renderPair();
   if (v === 'lock') return renderLock();
   if (['more', 'tips', 'plan', 'ops', 'goals'].includes(v)) S.tab = v;
+  if (v === 'drillfunds') setTimeout(drillFunds, 0);
+  if (v === 'drillrate') setTimeout(drillRate, 0);
+  if (v === 'drillwage') setTimeout(drillWage, 0);
+  if (v === 'home2') setTimeout(() => window.scrollTo(0, 620), 50);
   if (v === 'goalform') { S.tab = 'goals'; setTimeout(() => openGoalForm({ type: 'streak' }), 0); }
   if (v === 'goaledit') { S.tab = 'goals'; setTimeout(() => openGoalForm(G().list[0]), 0); }
   if (v === 'log' || v === 'tx' || v === 'txcash') { S.tab = 'ops'; OPS.view = 'log'; }

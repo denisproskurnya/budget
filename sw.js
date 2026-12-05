@@ -1,6 +1,6 @@
 /* Бюджет · Service Worker: оболонка застосунку без мережі. Дані таблиці сюди не потрапляють. */
-const VERSION = 'budget-1.4.1';
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'ops.js', 'goals.js', 'manifest.webmanifest',
+const VERSION = 'budget-1.5.0';
+const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'ops.js', 'goals.js', 'home.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/jsqr.js'];
 
 self.addEventListener('install', e => {
