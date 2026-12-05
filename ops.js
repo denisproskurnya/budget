@@ -50,6 +50,7 @@ async function edit(action, payload, okMsg) {
     return true;
   } catch (e) {
     if (e.code === 'auth') { await lockOut('Телефон відключено в таблиці. Підключи його знову.'); return false; }
+    if (e.code === 'busy') return 'busy';
     const old = /Невідома дія/.test(e.message || '');
     toast(e.code === 'net' ? 'Немає зв’язку з таблицею. Спробуй, коли з’явиться інтернет.'
       : old ? 'Скрипт у таблиці ще старий: встав новий Mobile.gs і онови версію розгортання.' : e.message, null, null, 5200);
@@ -69,12 +70,23 @@ function saveBg(action, payload, mark, okMsg) {
   S.keepScroll = true; render();
   toast('Зберігаю в таблицю…', null, null, 60000);
   edit(action, payload, okMsg).then(ok => {
+    if (ok === 'busy') {
+      // Йде синхронізація з банком: не губимо зміну — у чергу, вона надішлеться сама після циклу.
+      S.queue.push({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), action, payload, mark: mark ? String(mark) : '',
+        label: EDIT_LABEL[action] || 'зміна', state: 'pending', sendAt: Date.now() + 30000, created: Date.now() });
+      persist(); flush();
+      if (!(S.sync || {}).run) pollSync();
+      toast('Йде синхронізація з банком. Зміну збережу автоматично, щойно вона завершиться.', null, null, 5200);
+      S.keepScroll = true; render();
+      return;
+    }
     if (mark) S.pending.delete(String(mark));
     S.keepScroll = true; render();
     if (!ok && S.hk) setTimeout(() => toast('Зміну не збережено.', 'Повторити', () => saveBg(action, payload, mark, okMsg), 8000), 5300);
   });
 }
-const isPending = k => !!(S.pending && S.pending.has(String(k)));
+const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі' };
+const isPending = k => !!((S.pending && S.pending.has(String(k))) || (S.queue || []).some(q => q.state === 'pending' && q.mark === String(k)));
 
 /* ---------- Екран ---------- */
 function renderOps() {

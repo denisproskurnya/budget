@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.6.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.6.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -242,7 +242,44 @@ async function api(action, payload) {
   const t = Date.now(), n = b64u(rand(16)), p = JSON.stringify(payload || {});
   const msg = ['1', S.dev.id, String(t), n, action, p].join('\n');
   const s = b64(await crypto.subtle.sign('HMAC', S.hk, enc.encode(msg)));
-  return post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s });
+  const j = await post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s });
+  if (j.sync) setSync(j.sync);
+  return j;
+}
+
+/* ---------- Стан синхронізації з банком ----------
+ * Цикл Monobank покроковий (одна виписка на хвилину), тож триває кілька хвилин.
+ * Сервер у кожній відповіді каже, чи він іде; поки йде — питаємо коротким запитом раз на 20 с. */
+function setSync(st) {
+  const was = S.sync || {}, run = !!st.run;
+  S.sync = Object.assign({}, st, { got: Date.now() });
+  clearTimeout(S.pollT);
+  if (run) S.pollT = setTimeout(pollSync, 20000);
+  if (was.run !== run || was.left !== st.left || was.ph !== st.ph) { if (S.snap && S.hk) { S.keepScroll = true; render(); } }
+  if (was.run && !run) onSyncDone();
+}
+async function pollSync() {
+  if (S.demo || !S.hk) return;
+  if (document.hidden) { S.pollT = setTimeout(pollSync, 20000); return; }
+  try { await api('state', {}); }
+  catch (e) { if (e.code === 'auth') return; S.pollT = setTimeout(pollSync, 30000); }
+}
+async function onSyncDone() {
+  toast('Синхронізацію з банком завершено.');
+  await refresh(true);
+  for (const q of S.queue) if (q.state === 'pending') q.sendAt = 0;
+  flush();
+}
+function syncText(st) {
+  if (!st || !st.run) return '';
+  const min = st.at ? Math.round((Date.now() - st.at) / 60000) : 0;
+  if (min > 20) return 'синхронізація з банком триває довше звичайного';
+  return 'синхронізація з банком' + (st.ph === 'client' ? ' · запит до банку' : st.left ? ' · лишилось рахунків: ' + st.left : ' · обробка');
+}
+function explainSync() {
+  const st = S.sync || {}, min = st.at ? Math.max(1, Math.round((Date.now() - st.at) / 60000)) : 0;
+  toast('Monobank віддає виписку по одному рахунку раз на хвилину, тож цикл триває кілька хвилин' + (min ? ' (зараз — ' + min + ' хв)' : '') +
+    '. Зміни, зроблені в цей час, збережуться автоматично після нього.', null, null, 7000);
 }
 function applySnap(j) {
   if (j.snap) {
@@ -325,6 +362,7 @@ async function flush() {
       try {
         const j = await api(q.action, q.payload);
         S.queue = S.queue.filter(x => x.id !== q.id);
+        if (q.mark && S.pending) S.pending.delete(q.mark);
         applySnap(j);
         toast(j.msg || 'Записано в таблицю.');
       } catch (e) {
@@ -333,6 +371,7 @@ async function flush() {
         if (e.code === 'busy' || e.code === 'replay') { q.sendAt = Date.now() + 60000; flushTimer = setTimeout(flush, 61000); break; }
         if (e.code === 'clock' || e.code === 'contract' || e.code === 'server') { toast(e.message); break; }
         q.state = 'error'; q.error = e.message;
+        if (q.mark && S.pending) S.pending.delete(q.mark);
       }
     }
   } finally { flushing = false; await persist(); render(); }
@@ -424,9 +463,12 @@ function topBar() {
   const n = NOW(), sync = n.sync || {}, d = new Date();
   const ddmm = String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
   const st = S.offline ? 'без зв’язку' : sync.t ? 'оновлено ' + (sync.t.slice(0, 5) === ddmm ? sync.t.slice(7) : sync.t) : '';
+  const sy = !S.offline && syncText(S.sync);
   return h('header', { class: 'top' },
     h('div', { class: 'date' }, cap(new Intl.DateTimeFormat('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' }).format(d)),
-      st ? h('span', { class: S.offline ? 'warn' : lvlOf(sync.l) === 'bad' ? 'bad' : '', text: ' · ' + st }) : null),
+      sy ? h('button', { class: 'syncing', onclick: explainSync, 'aria-live': 'polite', 'aria-label': sy }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
+        (S.sync || {}).left ? 'банк · ще ' + S.sync.left + ' рах.' : 'синхронізація з банком')
+        : st ? h('span', { class: S.offline ? 'warn' : lvlOf(sync.l) === 'bad' ? 'bad' : '', text: ' · ' + st }) : null),
     h('div', { class: 'right' }, h('button', { class: 'round', 'aria-label': S.prefs.hide ? 'Показати суми' : 'Сховати суми', 'aria-pressed': String(S.prefs.hide),
       onclick: () => { S.prefs.hide = !S.prefs.hide; savePrefs(); S.keepScroll = true; render(); } }, icon(S.prefs.hide ? 'eyeOff' : 'eye', 20))));
 }
@@ -479,7 +521,9 @@ function renderHome() {
   if (S.stale) scr.append(alertEl('warn', S.stale));
   for (const q of S.queue.filter(x => x.state === 'error')) scr.append(alertEl('bad', 'Не записано: ' + q.label + '. ' + q.error, 'Прибрати', () => { S.queue = S.queue.filter(x => x !== q); persist(); render(); }));
   const pend = S.queue.filter(x => x.state === 'pending');
-  if (pend.length) scr.append(alertEl('info', S.offline ? 'Немає зв’язку — ' + plural(pend.length, 'запис', 'записи', 'записів') + ' у черзі, надішлеться сам.' : 'Надсилається ' + plural(pend.length, 'запис', 'записи', 'записів') + '…'));
+  if (pend.length) scr.append(alertEl('info', S.offline ? 'Немає зв’язку — ' + plural(pend.length, 'запис', 'записи', 'записів') + ' у черзі, надішлеться сам.'
+    : (S.sync || {}).run ? 'Йде синхронізація з банком — ' + plural(pend.length, 'зміна', 'зміни', 'змін') + ' збережеться автоматично після неї.'
+    : 'Надсилається ' + plural(pend.length, 'запис', 'записи', 'записів') + '…'));
 
   // Головний блок: бюджет місяця, темп, гроші зараз і на кінець (home.js)
   scr.append(budgetHero(cur));
@@ -717,7 +761,7 @@ function renderMore() {
   const scr = h('main', { class: 'screen', id: 'more' }, topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Більше' })));
   const sec = (title, ...kids) => [h('div', { class: 'sec' }, h('h2', { text: title })), h('div', { class: 'card list' }, ...kids)];
   scr.append(...sec('Стан',
-    kv('Синхронізація з банком', (n.sync || {}).t || '—', lvlOf((n.sync || {}).l)),
+    bankRow(n),
     kv('Hold', String((n.hold || {}).v ?? '—')),
     kv('Курси НБУ', 'USD ' + (isNum((n.fx_usd || {}).v) ? NF2.format(n.fx_usd.v) : '—') + ' · EUR ' + (isNum((n.fx_eur || {}).v) ? NF2.format(n.fx_eur.v) : '—')),
     kv('Інфляція (ІСЦ)', 'до ' + ((n.cpi_to || {}).t || '—')),
@@ -729,7 +773,7 @@ function renderMore() {
     h('button', { 'aria-pressed': String((S.prefs.theme || 'system') === k), onclick: () => { S.prefs.theme = k; applyTheme(); savePrefs(); render(); }, text: t })));
   scr.append(...sec('Вигляд', h('div', { class: 'row' }, h('span', { class: 'ico' }, icon('eye', 18)), h('span', { class: 't' }, h('b', { text: 'Тема' }))), themes));
   scr.append(...sec('Налаштування',
-    h('button', { class: 'row', onclick: () => { toast('Оновлюю…'); refresh(true); } }, h('span', { class: 'ico' }, icon('sync', 18)), h('span', { class: 't' }, h('b', { text: 'Оновити дані зараз' }))),
+    h('button', { class: 'row', onclick: () => { toast('Оновлюю…'); refresh(true); } }, h('span', { class: 'ico' }, icon('sync', 18)), h('span', { class: 't' }, h('b', { text: 'Оновити з таблиці' }), h('small', { text: 'або потягни будь-який екран униз' }))),
     S.snap.links && S.snap.links.sheet ? h('a', { class: 'row', href: S.snap.links.sheet, target: '_blank', rel: 'noopener' }, h('span', { class: 'ico' }, icon('chart', 18)), h('span', { class: 't' }, h('b', { text: 'Відкрити таблицю' })), icon('chev', 16, 'chev')) : null,
     h('div', { class: 'row' }, h('span', { class: 'ico' }, icon('leaf', 18)), h('span', { class: 't' }, h('b', { text: 'Ім’я в привітанні' })), nameIn),
     h('div', { class: 'row' }, h('span', { class: 'ico' }, icon('eyeOff', 18)), h('span', { class: 't' }, h('b', { text: 'Ховати суми під час відкриття' })),
@@ -990,7 +1034,7 @@ async function unlock(err, auto) {
     if (err && !(auto && e.name === 'NotAllowedError')) err.textContent = e.name === 'NotAllowedError' ? 'Face ID скасовано.' : (e.message || 'Не вдалося відкрити.');
   } finally { S.unlocking = false; }
 }
-function lock() { S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; S.memo = {}; closeSheet(); renderLock(); }
+function lock() { clearTimeout(S.pollT); S.sync = null; S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; S.memo = {}; closeSheet(); renderLock(); }
 function applyTheme() {
   const t = S.prefs.theme || 'system', root = document.documentElement;
   if (t === 'system') delete root.dataset.theme; else root.dataset.theme = t;
@@ -1062,6 +1106,7 @@ async function startDemo(q) {
   if (v === 'plannov') { S.tab = 'plan'; S.openGroups.add('Особисті витрати'); await setPeriod({ mode: 'month', y: 2026, m: 11 }); }
   if (v === 'homeytd') await setPeriod({ mode: 'ytd', y: 2026 });
   if (v === 'hide') S.prefs.hide = true;
+  if (v === 'syncing') { S.sync = { run: true, ph: 'statement', left: 3, at: Date.now() - 120000 }; S.queue = [{ id: 'y', state: 'pending', sendAt: Date.now() + 1e9, label: 'категорія операції', mark: '' }]; }
   if (v === 'queue') { S.queue = [{ id: 'x', state: 'pending', sendAt: 0, label: 'Продукти −250 ₴' }]; S.offline = true; }
   render();
   if (v === 'home2') window.scrollTo(0, 99999);

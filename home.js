@@ -217,29 +217,47 @@ function attachPull() {
     const k = Math.min(1, dy / 90);
     ind.style.transform = 'translate(-50%,' + (Math.min(dy, 110) * 0.6) + 'px)'; ind.style.opacity = String(k);
     ind.classList.toggle('ready', dy > 90);
-    ind.lastChild.textContent = dy > 90 ? 'Відпусти — оновлю з банком' : 'Потягни, щоб оновити';
+    ind.lastChild.textContent = dy > 90 ? 'Відпусти — оновлю з таблиці' : 'Потягни, щоб оновити';
   }, { passive: true });
-  window.addEventListener('touchend', () => { if (y0 !== null && dy > 90) syncNow(ind); else reset(); y0 = null; dy = 0; }, { passive: true });
+  window.addEventListener('touchend', () => { if (y0 !== null && dy > 90) pullTable(ind); else reset(); y0 = null; dy = 0; }, { passive: true });
 }
-async function syncNow(ind) {
+/** Свайп униз: лише свіжі дані з таблиці (швидко). Банк — окремою кнопкою в «Більше». */
+async function pullTable(ind) {
   if (S.syncing) return;
   S.syncing = true;
-  if (ind) { ind.classList.add('busy'); ind.lastChild.textContent = 'Оновлюю…'; }
+  if (ind) { ind.classList.add('busy'); ind.lastChild.textContent = 'Оновлюю з таблиці…'; }
   try {
-    const j = await api('sync', {});
-    applySnap(j); await persist();
-    for (const k of Object.keys(S.periods)) if (S.periods[k].current) delete S.periods[k];
-    toast(j.msg || 'Оновлено.', null, null, 4200);
-    if (j.started) { clearTimeout(S.syncTimer); S.syncTimer = setTimeout(() => refresh(true), 100000); }
-  } catch (e) {
-    if (e.code === 'auth') return lockOut('Телефон відключено в таблиці. Підключи його знову.');
-    toast(e.code === 'net' ? 'Немає зв’язку.' : /Невідома дія/.test(e.message) ? 'Онови Mobile.gs у таблиці, щоб синхронізувати банк.' : e.message);
-    if (/Невідома дія/.test(e.message || '')) refresh(true);
+    await refresh(true);
+    toast(S.offline ? 'Немає зв’язку з таблицею.' : 'Дані з таблиці оновлено.');
   } finally {
     S.syncing = false;
     const el = $('.ptr'); if (el) el.remove();
     S.keepScroll = true; render();
   }
+}
+
+/** Синхронізація з банком (кнопка в «Більше»): сервер лише ставить цикл у чергу й одразу відповідає. */
+async function syncBank() {
+  if (S.syncing || (S.sync || {}).run) return explainSync();
+  S.syncing = true; S.keepScroll = true; render();
+  try {
+    const j = await api('sync', { have: S.ver });
+    applySnap(j); await persist();
+    toast(j.msg || 'Оновлено.', null, null, 6000);
+  } catch (e) {
+    if (e.code === 'auth') return lockOut('Телефон відключено в таблиці. Підключи його знову.');
+    if (e.code === 'net') { toast('Таблиця не відповіла вчасно. Перевіряю, чи йде синхронізація з банком…'); pollSync(); }
+    else toast(/Невідома дія/.test(e.message) ? 'Онови Mobile.gs у таблиці, щоб синхронізувати банк.' : e.message);
+  } finally {
+    S.syncing = false; S.keepScroll = true; render();
+  }
+}
+function bankRow(n) {
+  const st = S.sync || {}, run = !!st.run, busy = run || S.syncing, last = (n.sync || {}).t || '—';
+  return h('button', { class: 'row' + (busy ? ' syncrow' : ''), onclick: syncBank, 'aria-busy': String(busy) },
+    h('span', { class: 'ico' }, busy ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : icon('sync', 18)),
+    h('span', { class: 't' }, h('b', { text: run ? 'Синхронізація з банком триває' : S.syncing ? 'Запускаю синхронізацію…' : 'Синхронізувати з банком' }),
+      h('small', { class: run ? '' : lvlOf((n.sync || {}).l) === 'bad' ? 'bad' : '', text: run ? syncText(st).replace('синхронізація з банком · ', '') + ' · зазвичай 3–7 хв' : 'востаннє: ' + last })));
 }
 
 /* ---------- Грошовий потік: доходи або витрати за 12 місяців ---------- */

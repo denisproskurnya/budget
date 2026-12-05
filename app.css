@@ -503,3 +503,8 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 :root:not([data-theme="light"]) .gate .tag2,:root:not([data-theme="light"]) .gate.lockg .body .sub2{color:#A8977F}
 :root:not([data-theme="light"]) .gate.studio .btn:not(.soft),:root:not([data-theme="light"]) .gate.studio .steps .k{background:#F3E7D7;color:#2A1C12}
 :root:not([data-theme="light"]) .hero.budget{--c-act:#D49A68;--c-fc:#E39A82;--c-prev:#3D3A34;--c-grid:#2C2B27;--c-mut:#8F897F}}
+
+/* М5.1 · стан синхронізації в рядку статусу */
+.top .date .syncing{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding:2px 9px 2px 6px;border-radius:12px;border:0;font:inherit;font-size:13px;font-weight:600;color:var(--ink);background:var(--card2);vertical-align:1px;cursor:pointer}
+.top .date .syncing .spin{width:13px;height:13px;border-width:2px;border-color:var(--line);border-top-color:var(--ink)}
+.row.syncrow .ico .spin{width:16px;height:16px;border-top-color:var(--ink)}
