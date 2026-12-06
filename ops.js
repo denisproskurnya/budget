@@ -66,6 +66,10 @@ function saveBg(action, payload, mark, okMsg) {
   if (S.busyEdit) { toast('Зачекай: попередня зміна ще зберігається.'); return; }
   closeSheet();
   S.pending = S.pending || new Set();
+  // Нове рішення для того самого рядка скасовує ще не надіслане старе (інакше воно прийшло б пізніше й перезаписало нове).
+  if (mark && (S.queue || []).some(q => q.mark === String(mark) && q.state === 'pending')) {
+    S.queue = S.queue.filter(q => !(q.mark === String(mark) && q.state === 'pending')); persist();
+  }
   if (mark) S.pending.add(String(mark));
   S.keepScroll = true; render();
   toast('Зберігаю в таблицю…', null, null, 60000);
@@ -123,12 +127,13 @@ function inboxRowEl(r, draft) {
   const amt = num(r['Сума']), hold = r['Hold'] === true, sug = r['Підказка'] || '';
   const status = String(r['Статус'] || ''), choice = r['Категорія / дія'] || '';
   const sub = [fmtWhen(r['Час']), accShort(r['Рахунок'])].filter(Boolean).join(' · ');
-  const tagTxt = hold ? 'Hold' : /^Тест/.test(status) ? 'тест' : choice ? 'перевірити' : '';
+  const waitBank = !!choice && !hold && (S.sync || {}).run && !/^Тест/.test(status);
+  const tagTxt = hold ? 'Hold' : /^Тест/.test(status) ? 'тест' : waitBank ? 'після синхр.' : choice ? 'перевірити' : '';
   const b = h('button', { class: 'row' + (isPending(r['Ключ']) ? ' pending' : ''), onclick: () => openInboxItem(r) },
     h('span', { class: 'ico ' + (amt < 0 ? '' : 'good') }, icon(amt < 0 ? 'inn' : 'out', 18)),
     h('span', { class: 't' }, h('b', { text: r['Опис'] || '—' }), h('small', { text: sub }),
       choice || sug || draft ? h('small', { class: 'hintline' }, choice ? choice : draft ? 'розподіл на ' + draft.parts.length : 'підказка: ' + sug) : null),
-    h('span', { class: 'r' }, moneyEl(money(amt, { dec: true, sign: true })), tagTxt ? h('small', { class: hold ? 'warn' : 'bad', text: tagTxt }) : null));
+    h('span', { class: 'r' }, moneyEl(money(amt, { dec: true, sign: true })), tagTxt ? h('small', { class: hold || waitBank ? 'warn' : 'bad', text: tagTxt }) : null));
   return b;
 }
 
