@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.6.7', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.6.8', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -223,8 +223,8 @@ async function savePrefs() { if (!S.demo) await DB.set('prefs', S.prefs); }
 
 /* ---------- API ---------- */
 class ApiError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
-async function post(url, body) {
-  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), APP.timeoutMs);
+async function post(url, body, ms) {
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms || APP.timeoutMs);
   try {
     const r = await fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       credentials: 'omit', cache: 'no-store', redirect: 'follow', referrerPolicy: 'no-referrer', signal: ctl.signal });
@@ -237,12 +237,15 @@ async function post(url, body) {
     throw new ApiError('net', 'Немає зв’язку з таблицею.');
   } finally { clearTimeout(tm); }
 }
+const SLOW_ACTIONS = new Set(['inbox', 'split', 'tx', 'goal', 'cash']);
 async function api(action, payload) {
   if (S.demo) return demoApi(action, payload);
   const t = Date.now(), n = b64u(rand(16)), p = JSON.stringify(payload || {});
   const msg = ['1', S.dev.id, String(t), n, action, p].join('\n');
   const s = b64(await crypto.subtle.sign('HMAC', S.hk, enc.encode(msg)));
-  const j = await post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s });
+  // Зміни й повний знімок таблиця робить довше за звичайний запит — даємо їм більше часу.
+  const ms = action === 'snap' || action === 'period' ? 60000 : SLOW_ACTIONS.has(action) ? 75000 : APP.timeoutMs;
+  const j = await post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s }, ms);
   if (j.sync) setSync(j.sync);
   return j;
 }

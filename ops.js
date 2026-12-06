@@ -44,13 +44,15 @@ async function edit(action, payload, okMsg) {
   if (S.busyEdit) { toast('Зачекай: попередня зміна ще зберігається.'); return false; }
   S.busyEdit = true;
   try {
-    const j = await api(action, payload);
-    applySnap(j); await persist();
+    // lite: таблиця лише підтверджує зміну, а свіжі дані підтягуємо окремим запитом — так не впираємось у час очікування.
+    const j = await api(action, Object.assign({}, payload, { lite: 1 }));
+    if (j.snap) { applySnap(j); await persist(); } else setTimeout(() => refresh(true), 300);
     toast(j.msg || okMsg || 'Збережено.');
     return true;
   } catch (e) {
     if (e.code === 'auth') { await lockOut('Телефон відключено в таблиці. Підключи його знову.'); return false; }
     if (e.code === 'busy') return 'busy';
+    if (e.code === 'net' && navigator.onLine !== false) return 'slow';   // відповідь не дочекались — зміна, найімовірніше, вже в таблиці
     const old = /Невідома дія/.test(e.message || '');
     toast(e.code === 'net' ? 'Немає зв’язку з таблицею. Спробуй, коли з’явиться інтернет.'
       : old ? 'Скрипт у таблиці ще старий: встав новий Mobile.gs і онови версію розгортання.' : e.message, null, null, 5200);
@@ -84,10 +86,45 @@ function saveBg(action, payload, mark, okMsg) {
       S.keepScroll = true; render();
       return;
     }
+    if (ok === 'slow') {
+      // Не лякаємо «немає зв’язку»: перевіряємо за свіжими даними, чи зміна вже в таблиці.
+      toast('Таблиця відповідає довше, ніж зазвичай. Перевіряю, чи зміну збережено…', null, null, 5200);
+      verifySaved(action, payload, mark, okMsg, 0);
+      return;
+    }
     if (mark) S.pending.delete(String(mark));
     S.keepScroll = true; render();
     if (!ok && S.hk) setTimeout(() => toast('Зміну не збережено.', 'Повторити', () => saveBg(action, payload, mark, okMsg), 8000), 5300);
   });
+}
+/** Після «довгої» відповіді: оновлюємо дані й дивимось, чи зміна вже видна; дві спроби — через 20 і 60 с. */
+async function verifySaved(action, payload, mark, okMsg, n) {
+  await new Promise(r => setTimeout(r, n ? 40000 : 20000));
+  if (!S.hk) return;
+  await refresh(true);
+  const v = savedState(action, payload);
+  if (v === true || v === null) {
+    if (mark) S.pending.delete(String(mark));
+    S.keepScroll = true; render();
+    if (v === true) toast(okMsg || 'Зміну збережено.');
+    else toast('Таблиця відповіла із запізненням. Перевір, будь ласка, що зміна на місці.', null, null, 5200);
+    return;
+  }
+  if (n < 1) return verifySaved(action, payload, mark, okMsg, n + 1);
+  if (mark) S.pending.delete(String(mark));
+  S.keepScroll = true; render();
+  toast('Зміну не збережено.', 'Повторити', () => saveBg(action, payload, mark, okMsg), 8000);
+}
+/** true — зміна видна в даних, false — ще ні, null — для цієї дії перевірити не вдається. */
+function savedState(action, p) {
+  if (!S.snap || !p) return null;
+  if (action === 'inbox' || action === 'split') {
+    const r = inboxRows().find(x => x['Ключ'] === p.key);
+    if (!r) return true;                                   // уже проведено — у Вхідних рядка немає
+    if (action === 'inbox') return (r['Категорія / дія'] || '') === (p.choice || '');
+    return !!drafts()[p.key] || r['Категорія / дія'] === 'Розділити витрату';
+  }
+  return null;
 }
 const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі' };
 const isPending = k => !!((S.pending && S.pending.has(String(k))) || (S.queue || []).some(q => q.state === 'pending' && q.mark === String(k)));
