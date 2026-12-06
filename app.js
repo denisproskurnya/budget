@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.6.6', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.6.7', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -628,17 +628,22 @@ function renderPlan() {
   const body = h('div', { class: S.loadingPeriod ? 'loading' : '' });
   if (!pd) { body.append(h('div', { class: 'card tipshort' }, h('span', { class: 'spin' }), h('span', { class: 't', text: 'Завантажую ' + periodName(p) + '…' }))); scr.append(body); return scr; }
   const rows = table(pd.month), t = totals(rows);
-  const cell = (k, a, b) => h('div', { class: 'card' }, h('small', { text: k }), h('b', { class: 'n' }, moneyEl(a)), h('em', {}, moneyEl(b)));
-  body.append(h('div', { class: 'sum3' },
+  const cell = (k, a, b, lvl) => h('div', { class: 'card' + (lvl ? ' ' + lvl : '') }, h('small', { text: k }), h('b', { class: 'n' }, moneyEl(a)), h('em', {}, moneyEl(b)));
+  const cur = isCurrent(p), bal = cur ? balNow() : (pd.bal || {}), endV = bal.end, hasEnd = isNum(endV) && endV !== '';
+  body.append(h('div', { class: 'sum3 sum4' },
     cell('Доходи', money(t.inc['Факт'], { k: true }), 'план ' + money(t.inc['План'], { k: true })),
     cell('Витрати', money(t.exp['Факт'], { k: true }), 'план ' + money(t.exp['План'], { k: true })),
-    cell(isCurrent(p) ? 'Сальдо · прогн.' : 'Сальдо', money(isCurrent(p) ? t.sal['Прогноз'] : t.sal['Факт'], { k: true, sign: true }), 'план ' + money(t.sal['План'], { k: true, sign: true }))));
+    cell(cur ? 'Сальдо періоду · прогн.' : 'Сальдо періоду', money(cur ? t.sal['Прогноз'] : t.sal['Факт'], { k: true, sign: true }), 'план ' + money(t.sal['План'], { k: true, sign: true })),
+    cell(cur ? 'Гроші на кінець · прогн.' : 'Гроші на кінець', hasEnd ? (cur ? '≈ ' : '') + money(endV, { k: true }) : '—',
+      cur ? (isNum(bal.now) ? 'зараз ' + money(bal.now, { k: true }) : 'поточні + готівка')
+        : isNum(bal.start) && bal.start !== '' ? 'на початок ' + money(bal.start, { k: true }) : 'історія залишків з 03.12.2026', hasEnd && num(endV) < 0 ? 'bad' : '')));
   const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Тип' },
     ['Витрата', 'Дохід'].map(k => h('button', { role: 'tab', 'aria-selected': String(S.planKind === k), onclick: () => { S.planKind = k; S.keepScroll = true; render(); }, text: k === 'Витрата' ? 'Витрати' : 'Доходи' })));
   seg.style.marginTop = '14px'; body.append(seg);
   const groups = rows.filter(r => r['Вид'] === 'Група' && r['Тип'] === S.planKind);
   const items = rows.filter(r => r['Вид'] === 'Стаття' && r['Тип'] === S.planKind);
   const cm = isCurrent(p), dayShare = cm ? new Date().getDate() / new Date(c.y, c.m, 0).getDate() : null;
+  const pace = cm && S.planKind === 'Витрата', bills = new Set(S.snap.bills || []);
   for (const g of groups) {
     const name = g['Група'], open = S.openGroups.has(name), its = items.filter(r => r['Група'] === name);
     const pl = num(g['План']), fa = num(g['Факт']), lvl = stLvl(g['Статус']);
@@ -649,16 +654,24 @@ function renderPlan() {
       h('span', { class: 't' }, name, h('small', { text: plural(its.length, 'стаття', 'статті', 'статей') + (cm && num(g['Прогноз']) !== fa ? ' · прогноз ' + money(g['Прогноз']) : '') })),
       h('span', { class: 'amt n' }, moneyEl(money(fa)), h('small', {}, 'з ', moneyEl(money(pl)))),
       icon(open ? 'down' : 'chev', 16, 'chev')));
-    card.append(bar(pl ? fa / pl : (fa ? 1 : 0), lvl === 'none' ? 'good' : lvl, S.planKind === 'Витрата' ? dayShare : null));
-    card.append(h('div', { class: 'foot' }, h('span', {}, pl - fa >= 0 ? 'лишилось ' : 'понад план ', moneyEl(money(Math.abs(pl - fa)))), tag(g['Статус'])));
+    // Риска — скільки «мало б бути» витрачено на сьогодні з урахуванням типу статей (а не просто день місяця).
+    const ex = pace ? its.reduce((s, r) => s + expectedNow(r, dayShare, bills), 0) : null;
+    const ahead = pace ? fa - ex : 0, aheadBad = pace && ahead > Math.max(200, pl * 0.05);
+    card.append(bar(pl ? fa / pl : (fa ? 1 : 0), lvl === 'none' ? (aheadBad ? 'warn' : 'good') : lvl, pace && pl ? Math.min(1, ex / pl) : null));
+    card.append(h('div', { class: 'foot' },
+      h('span', {}, pl - fa >= 0 ? 'лишилось ' : 'понад план ', moneyEl(money(Math.abs(pl - fa))),
+        aheadBad && pl - fa >= 0 ? h('span', { class: 'warn' }, ' · випереджаєш на ', moneyEl(money(ahead))) : null),
+      tag(g['Статус'])));
     if (open) {
       const box = h('div', { class: 'items' });
       for (const r of its) {
-        const ip = num(r['План']), ifa = num(r['Факт']);
+        const ip = num(r['План']), ifa = num(r['Факт']), bill = bills.has(r['Стаття']), flex = r['Тип бюджету'] === 'Гнучкий';
+        const st = pace && bill && ip > 0 ? (ifa > 0 ? 'сплачено' : 'очікується') : r['Статус'] || '';
+        const sl = st === 'сплачено' ? 'good' : st === 'очікується' ? 'none' : stLvl(r['Статус']);
         box.append(h('div', { class: 'item' },
           h('div', { class: 'l1' }, h('span', { text: r['Стаття'] }), h('span', { class: 'n' }, moneyEl(money(ifa)), h('span', { class: 'muted', style: null }, ' / ', moneyEl(money(ip))))),
-          h('div', { class: 'l2' }, bar(ip ? ifa / ip : (ifa ? 1 : 0), stLvl(r['Статус']) === 'none' ? 'good' : stLvl(r['Статус'])),
-            h('small', { class: stLvl(r['Статус']) === 'none' ? 'muted' : stLvl(r['Статус']), text: r['Статус'] || '' }))));
+          h('div', { class: 'l2' }, bar(ip ? ifa / ip : (ifa ? 1 : 0), sl === 'none' ? 'good' : sl, pace && flex && ip > 0 ? dayShare : null),
+            h('small', { class: sl === 'none' ? 'muted' : sl, text: st }))));
       }
       card.append(box);
     }
@@ -673,10 +686,20 @@ function renderPlan() {
       h('div', { class: 'foot' }, h('span', {}, cm ? 'прогноз ' : '', cm ? moneyEl(money(t.res['Прогноз'])) : ''), tag(t.res['Статус'])));
     body.append(card);
   }
+  if (pace) body.append(h('p', { class: 'note', text: 'Риска на смужці — скільки мало б бути витрачено на сьогодні: щоденні статті — пропорційно дням місяця, рахунки — коли сплачені, разові покупки — за фактом у межах плану. Жовтий — випереджаєш саме щоденні витрати.' }));
   body.append(h('p', { class: 'note', text: pd.current ? 'Ті самі числа, що на аркуші «План-факт» таблиці.' : 'Період ' + periodName(p) + ' · ті самі формули, що й у таблиці.' }));
   scr.append(body);
-  setTimeout(() => { const on = chips.querySelector('[aria-pressed="true"]'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' }); }, 0);
+  // Лише горизонтально: scrollIntoView прокручував і сторінку — розгортання групи внизу кидало нагору.
+  setTimeout(() => { const on = chips.querySelector('[aria-pressed="true"]'); if (on) chips.scrollLeft = on.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2; }, 0);
   return scr;
+}
+
+/** Очікувано витрачене на сьогодні: щоденні — план × частка місяця; рахунки — сплачене; решта — факт у межах плану. */
+function expectedNow(r, share, bills) {
+  const pc = num(r['План']), fa = num(r['Факт']);
+  if (bills.has(r['Стаття'])) return fa;
+  if (r['Тип бюджету'] === 'Гнучкий') return pc * share;
+  return Math.min(fa, pc);
 }
 
 /* ---------- Помічник: поради з даних таблиці ---------- */

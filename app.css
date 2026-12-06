@@ -508,3 +508,8 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 .top .date .syncing{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding:2px 9px 2px 6px;border-radius:12px;border:0;font:inherit;font-size:13px;font-weight:600;color:var(--ink);background:var(--card2);vertical-align:1px;cursor:pointer}
 .top .date .syncing .spin{width:13px;height:13px;border-width:2px;border-color:var(--line);border-top-color:var(--ink)}
 .row.syncrow .ico .spin{width:16px;height:16px;border-top-color:var(--ink)}
+
+/* М5.2 · План: 4 підсумки (2×2) */
+.sum3.sum4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sum3 .card.bad b{color:var(--clay-ink)}
+.card.grp .foot .warn{color:var(--sand-ink);font-weight:600}
