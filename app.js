@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.6.8', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.7.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -700,7 +700,7 @@ function renderPlan() {
 /** Очікувано витрачене на сьогодні: щоденні — план × частка місяця; рахунки — сплачене; решта — факт у межах плану. */
 function expectedNow(r, share, bills) {
   const pc = num(r['План']), fa = num(r['Факт']);
-  if (bills.has(r['Стаття'])) return fa;
+  if (bills.has(r['Стаття']) || r['Стаття'] === 'Фонд задоволень' || r['Стаття'] === 'Цільові покупки') return fa;
   if (r['Тип бюджету'] === 'Гнучкий') return pc * share;
   return Math.min(fa, pc);
 }
@@ -737,9 +737,20 @@ function insights() {
   if (['під ризиком', 'вичерпано'].includes(t.res['Статус'])) add(t.res['Статус'] === 'вичерпано' ? 'bad' : 'warn', 'shield', 'Резерв ' + t.res['Статус'],
     'Використано ' + money(t.res['Факт']) + ' з ' + money(t.res['План']) + ', прогноз ' + money(t.res['Прогноз']) + '.', 'прогноз ' + money(t.res['Прогноз']));
   if (t.exp['Статус'] === 'під ризиком') add('bad', 'out', 'Прогноз витрат вищий за план', 'До кінця місяця очікується ' + money(t.exp['Прогноз']) + ' при плані ' + money(t.exp['План']) + '.', 'прогноз ' + money(t.exp['Прогноз'], { k: true }));
-  // Заощадження місяця
-  const sm = n.save_month || {}, smp = num((n.save_month_plan || {}).v);
-  if (smp > 0 && num(sm.v) < smp) add('info', 'coins', 'Відклади ' + money(smp - num(sm.v)) + ' цього місяця', 'План заощаджень місяця — ' + money(smp) + ', внесено ' + money(sm.v) + '. Переказ на рахунок заощаджень зарахується автоматично.', 'план ' + money(smp));
+  // Цілі (М4): скільки відкласти — після зарплати; бюджет місяця, покупки, подушка
+  const gl = S.snap.goals || {};
+  if (gl.v === 2) {
+    const rc = gl.rec || {}, lv = gl.live;
+    if (rc.left > 0 && !rc.waitPayday) add('info', 'coins', 'Відклади ' + money(rc.left) + ' цього місяця',
+      (rc.lines || []).map(x => (x.to || 'заощадження') + ' — ' + (x.cur === 'UAH' ? money(x.amt) : NF0.format(Math.round(x.amt)) + ' ' + x.cur)).join('; ') + '. Переказ на рахунок заощаджень зарахується автоматично.', (rc.lines || [])[0] ? (rc.lines[0].to || '') : '', 'goals');
+    if (lv && lv.pen > 0) add('warn', 'gift', 'Перевитрата забере ≈ ' + money(lv.pen) + ' з фонду задоволень',
+      'За прогнозом витрати перевищать план на ' + money(-lv.econ) + '. Перевитрату понад допуск ' + money(lv.tol) + ' 1-го числа наполовину переведе з фонду в заощадження.', 'прогноз ' + money(lv.econ, { sign: true }));
+    for (const b of (gl.buys || []).filter(b => b.status === 'Активна' && b.date && !b.feasible).slice(0, 1))
+      add('warn', 'target', b.name + ': до ' + new Date(b.date + 'T12:00:00').toLocaleDateString('uk-UA', { month: 'long' }) + ' не встигаєш',
+        'Потрібно ' + money(b.perMonth) + ' на місяць, а за планом бюджету стільки не лишається' + (b.realYm ? '. Реально — ' + new Date(b.realYm + '-15T12:00:00').toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' }) : '') + '. Перенеси дату або зменш суму.', 'реальна дата пізніше', 'goals');
+    const cu = gl.cushion;
+    if (cu && cu.liquidMonths < cu.critical) add('bad', 'shield', 'Доступних заощаджень менше ніж на ' + cu.critical + ' міс.', 'Зараз ' + NF1.format(cu.liquidMonths) + ' міс. Спершу поповни доступну подушку, потім — покупки.', NF1.format(cu.liquidMonths) + ' міс.', 'goals');
+  }
   // Рік
   const r = n.rate || {}, tgt = num((n.rate_target || {}).v);
   if (isNum(r.v) && tgt && r.v < tgt) {
@@ -772,7 +783,8 @@ function renderTips() {
   for (const t of all) {
     const tipEl = h('section', { class: 'card tip' }, h('span', { class: 'ico ' + t.lvl }, icon(t.icon, 18)),
       h('div', { class: 't' }, h('b', { text: t.title }), h('p', { text: t.text }),
-        t.act === 'inbox' ? h('button', { class: 'act', onclick: () => { S.tab = 'ops'; OPS.view = 'inbox'; window.scrollTo(0, 0); render(); } }, 'Відкрити Вхідні', icon('chev', 14)) : null));
+        t.act === 'inbox' ? h('button', { class: 'act', onclick: () => { S.tab = 'ops'; OPS.view = 'inbox'; window.scrollTo(0, 0); render(); } }, 'Відкрити Вхідні', icon('chev', 14))
+          : t.act === 'goals' ? h('button', { class: 'act', onclick: () => { S.tab = 'goals'; window.scrollTo(0, 0); render(); } }, 'Відкрити Цілі', icon('chev', 14)) : null));
     box.append(tipEl);
   }
   scr.append(box);
@@ -1125,8 +1137,11 @@ async function startDemo(q) {
   if (v === 'flowexp') setTimeout(() => drillFlow('exp'), 0);
   if (v === 'flowinc') setTimeout(() => drillFlow('inc'), 0);
   if (v === 'home2') setTimeout(() => window.scrollTo(0, 620), 50);
-  if (v === 'goalform') { S.tab = 'goals'; setTimeout(() => openGoalForm({ type: 'streak' }), 0); }
-  if (v === 'goaledit') { S.tab = 'goals'; setTimeout(() => openGoalForm(G().list[0]), 0); }
+  if (v === 'goalform') { S.tab = 'goals'; setTimeout(() => openGoalForm(), 0); }
+  if (v === 'goaledit') { S.tab = 'goals'; setTimeout(() => openGoalForm((G().buys || [])[0]), 0); }
+  if (v === 'goals2' || v === 'goals3') { S.tab = 'goals'; setTimeout(() => window.scrollTo(0, v === 'goals2' ? 760 : 1500), 50); }
+  if (v === 'goalfund') { S.tab = 'goals'; setTimeout(() => explainFund(G()), 0); }
+  if (v === 'goalrec') { S.tab = 'goals'; setTimeout(() => explainRec(G().rec), 0); }
   if (v === 'log' || v === 'tx' || v === 'txcash') { S.tab = 'ops'; OPS.view = 'log'; }
   if (v === 'plan2') { S.tab = 'plan'; S.openGroups.add('Харчування'); S.openGroups.add('Супутні витрати'); }
   if (v === 'plannov') { S.tab = 'plan'; S.openGroups.add('Особисті витрати'); await setPeriod({ mode: 'month', y: 2026, m: 11 }); }

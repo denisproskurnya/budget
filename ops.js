@@ -124,6 +124,14 @@ function savedState(action, p) {
     if (action === 'inbox') return (r['Категорія / дія'] || '') === (p.choice || '');
     return !!drafts()[p.key] || r['Категорія / дія'] === 'Розділити витрату';
   }
+  if (action === 'goal' && p.id) {
+    const g = ((S.snap.goals || {}).buys || []).find(x => x.id === p.id);
+    if (p.op === 'add') return !!g;
+    if (p.op === 'archive') return !g;
+    if (p.op === 'buy') return !!g && g.status === 'Куплено';
+    if (p.op === 'unbuy') return !!g && g.status === 'Активна';
+    if (p.op === 'edit') return !!g && g.name === p.name;
+  }
   return null;
 }
 const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі' };
