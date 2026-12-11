@@ -562,3 +562,20 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 /* М4.3: вибір у полі */
 .field select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font: inherit; color: inherit; width: 100%; padding: 0; }
 .field select:focus { outline: none; }
+/* М5 · статистика статті */
+.stat .statbar{display:flex;align-items:center;gap:10px;margin:8px 4px 2px}
+.stat .statbar .bar{flex:1;margin:0}
+.stat .row .r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-weight:600;white-space:nowrap}
+.stat .row .r small{font-size:12px;font-weight:500}
+.stat .row .r small.warn{color:var(--sand-ink)}.stat .row .r small.good{color:var(--sage-ink)}
+.stat .row.who .bar.thin{height:3px;margin:6px 0 0}
+.stat .sec h3+small{font-size:12px}
+.stat .chartbox .cap{margin:6px 4px 4px}
+.stat .sum3{margin-top:14px}
+.stat .sum3 em{overflow:hidden;text-overflow:ellipsis}
+.item.tap{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 0 8px;font:inherit;color:inherit;cursor:pointer}
+.item.tap:active{opacity:.6}
+.item .l2 .chev{color:var(--ink3);flex:none}
+.stat .sum3 .card{background:var(--card2);box-shadow:none}
+.h1row .h1{white-space:nowrap}
+.h1row .h1 + .ibtn{margin-right:auto}

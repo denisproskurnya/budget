@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.10.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.11.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -261,7 +261,7 @@ async function api(action, payload) {
   const msg = ['1', S.dev.id, String(t), n, action, p].join('\n');
   const s = b64(await crypto.subtle.sign('HMAC', S.hk, enc.encode(msg)));
   // Зміни й повний знімок таблиця робить довше за звичайний запит — даємо їм більше часу.
-  const ms = action === 'snap' || action === 'period' ? 60000 : SLOW_ACTIONS.has(action) ? 75000 : APP.timeoutMs;
+  const ms = action === 'snap' || action === 'period' || action === 'catstat' ? 60000 : SLOW_ACTIONS.has(action) ? 75000 : APP.timeoutMs;
   const j = await post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s }, ms);
   if (j.sync) setSync(j.sync);
   // М4.1: версія даних таблиці. Змінилась (запис з іншого місця, цикл банку) — тихо підтягуємо свіжий знімок.
@@ -668,7 +668,7 @@ function renderPlan() {
   const scr = h('main', { class: 'screen' + (S.prefs.hide ? ' hide' : ''), id: 'plan' });
   scr.append(topBar());
   const p = period();
-  scr.append(h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'План-факт' }), infoBtn('Як читати План-факт', ['Ті самі числа й формули, що на аркуші «План-факт» таблиці.',
+  scr.append(h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'План-факт' }), infoBtn('Як читати План-факт', ['Ті самі числа й формули, що на аркуші «План-факт» таблиці. Торкнись статті — побачиш, де й коли купував, середній чек і порівняння з попереднім періодом.',
     'Риска на смужці — скільки мало б бути витрачено на сьогодні: щоденні статті — пропорційно дням місяця, рахунки — коли сплачені, разові покупки — за фактом у межах плану. Жовтий — випереджаєш саме щоденні витрати.']), periodPill()));
   // Стрічка місяців
   const list = periodList().slice(-11), c = curMonth();
@@ -719,10 +719,10 @@ function renderPlan() {
         const ip = num(r['План']), ifa = num(r['Факт']), bill = bills.has(r['Стаття']), flex = r['Тип бюджету'] === 'Гнучкий';
         const st = pace && bill && ip > 0 ? (ifa > 0 ? 'сплачено' : 'очікується') : r['Статус'] || '';
         const sl = st === 'сплачено' ? 'good' : st === 'очікується' ? 'none' : stLvl(r['Статус']);
-        box.append(h('div', { class: 'item' },
+        box.append(h('button', { class: 'item tap', 'aria-label': r['Стаття'] + ': статистика', onclick: () => openCatStat(r) },
           h('div', { class: 'l1' }, h('span', { text: r['Стаття'] }), h('span', { class: 'n' }, moneyEl(money(ifa)), h('span', { class: 'muted', style: null }, ' / ', moneyEl(money(ip))))),
           h('div', { class: 'l2' }, bar(ip ? ifa / ip : (ifa ? 1 : 0), sl === 'none' ? 'good' : sl, pace && flex && ip > 0 ? dayShare : null),
-            h('small', { class: sl === 'none' ? 'muted' : sl, text: st }))));
+            h('small', { class: sl === 'none' ? 'muted' : sl, text: st }), icon('chev', 14, 'chev'))));
       }
       card.append(box);
     }
@@ -1194,6 +1194,7 @@ async function demoApi(action, p) {
   await new Promise(r => setTimeout(r, 200));
   if (action === 'cash') return { ok: true, msg: 'Операцію записано в таблицю.' };
   if (['inbox', 'split', 'tx', 'goal'].includes(action)) return { ok: true, msg: action === 'split' ? 'Розділено на ' + p.parts.length + ' категорії.' : 'Збережено.' };
+  if (action === 'catstat') { const j = await (await fetch('demo/catstat.json')).json(); return { ok: true, stat: Object.assign(j, { cat: p.cat, kind: p.kind }) }; }
   if (action === 'period') {
     const f = p.mode === 'month' && p.m === 11 ? 'demo/period-nov.json' : p.mode === 'ytd' ? 'demo/period-ytd.json' : null;
     if (!f) throw new ApiError('net', 'Немає зв’язку');
