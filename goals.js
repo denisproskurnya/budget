@@ -59,10 +59,10 @@ function renderGoals() {
   if (g.live) scr.append(budgetCard(g));
   if (g.norm) scr.append(normCard(g.norm, g.cfg));
   if (g.cushion) scr.append(cushionCard(g.cushion));
-  scr.append(h('div', { class: 'sec' }, h('h2', { text: 'Покупки' }), g.fundPool ? h('small', { class: 'muted', text: 'фонд ' + money(g.fundPool) }) : null));
+  scr.append(h('div', { class: 'sec' }, h('h2', { text: 'Покупки' }), h('small', { class: 'muted', text: g.fundPool ? 'понад подушку ' + money(g.fundPool) : 'після подушки' })));
   const act = (g.buys || []).filter(b => b.status === 'Активна'), done = (g.buys || []).filter(b => b.status === 'Куплено');
   if (!act.length) scr.append(h('button', { class: 'card goal empty', onclick: () => openGoalForm() }, h('span', { class: 'ico sand' }, icon('target', 18)),
-    h('span', { class: 't' }, h('b', { text: 'На що відкладаєш?' }), h('small', { text: 'Рюкзак, відпустка, техніка — сума, валюта й дата. Гроші лежать у фонді покупок і рахуються як заощадження.' }))));
+    h('span', { class: 't' }, h('b', { text: 'На що відкладаєш?' }), h('small', { text: 'Рюкзак, відпустка, техніка — сума, валюта й дата. Гроші лежать на поточних заощадженнях понад подушку й рахуються як заощадження.' }))));
   act.forEach((b, i) => scr.append(buyCard(b, i ? 0 : g.streak)));
   if (done.length) scr.append(h('button', { class: 'card goal bought', onclick: () => openBought(done) }, h('span', { class: 'ico' }, icon('check', 18)),
     h('span', { class: 't' }, h('b', { text: 'Куплено · ' + done.length }), h('small', { text: done.slice(0, 3).map(b => b.name).join(', ') })), icon('chev', 16, 'chev')));
@@ -81,36 +81,36 @@ function recLine(x) {
     h('b', { class: 'r' }, moneyEl(curMoney(x.amt, x.cur))));
 }
 function recCard(r) {
-  const card = h('section', { class: 'card rec' }), C = G().cushion || {};
+  const card = h('section', { class: 'card rec' }), C = G().cushion || {}, fp = r.floorParts || {};
+  const keepTxt = 'На картці лишається ' + money(r.floor) + ': мінімум ' + money(fp.min || 0) + (fp.fun ? ' + фонд задоволень ' + money(fp.fun) : '') + (fp.econ ? ' + економія у фонд і резерв ' + money(fp.econ) : '') + '.';
   if (!(r.left > 0)) {
     const doneAll = r.want > 0 && r.done >= r.want;
-    const keepTxt = r.keep > 0 ? money(r.keep) + ' за прогнозом лишаться на картці — це твоя подушка (' + NF1.format(C.months || 0) + ' з ' + (C.target || 3) + ' міс.). Відкладати на довгострокові — коли поточних буде понад ' + money(r.floorLong) + '.'
-      : 'За прогнозом на поточних на кінець місяця лишиться ' + (isNum(r.balEnd) ? money(r.balEnd) : 'мало') + ' — не більше «підлоги» ' + money(r.floor) + '. Тримай витрати в плані.';
-    card.append(h('div', { class: 'rh' }, h('span', { class: 'ico ' + (doneAll ? 'good' : r.keep > 0 ? 'sand' : 'warn') }, icon(doneAll ? 'check' : 'shield', 18)), h('div', {},
-      h('b', { text: doneAll ? 'Цього місяця вже відкладено ' + money(r.done) : r.keep > 0 ? 'Переказувати нічого — копимо подушку' : 'Відкладати цього місяця нема з чого' }),
-      h('small', { class: 'muted', text: doneAll ? 'План заощаджень місяця виконано.' : keepTxt }))),
+    card.append(h('div', { class: 'rh' }, h('span', { class: 'ico ' + (doneAll ? 'good' : 'warn') }, icon(doneAll ? 'check' : 'shield', 18)), h('div', {},
+      h('b', { text: doneAll ? 'Цього місяця вже відкладено ' + money(r.done) : 'Відкладати цього місяця нема з чого' }),
+      h('small', { class: 'muted', text: doneAll ? 'План заощаджень місяця виконано.' : 'За прогнозом на картці на кінець місяця ' + (isNum(r.balEnd) ? money(r.balEnd) : 'мало') + '. ' + keepTxt }))),
       h('button', { class: 'act', onclick: () => explainRec(r) }, 'Як порахували', icon('chev', 14)));
     return card;
   }
   card.append(h('div', { class: 'cap', text: r.waitPayday ? 'ПІСЛЯ ЗАРПЛАТИ ' + r.payday + '-ГО ВІДКЛАДИ' : 'ВІДКЛАДИ ЦЬОГО МІСЯЦЯ' }),
     h('div', { class: 'fsum' }, moneyEl(money(r.left))),
     h('div', { class: 'rlines' }, r.lines.map(recLine)),
-    ...(r.keep > 0 ? [h('p', { class: 'muted small rhint', text: 'Ще ' + money(r.keep) + ' лиши на картці — подушка ' + NF1.format(C.months || 0) + ' з ' + (C.target || 3) + ' міс.' })] : []),
+    h('p', { class: 'muted small rhint', text: (r.gap > 0 ? 'Спершу подушка: ' + NF1.format(C.months || 0) + ' з ' + (C.target || 3) + ' міс. ' : '') + keepTxt + (r.keep > 0 ? ' Понад це ще ' + money(r.keep) + ' — можеш відкласти більше.' : '') }),
     ...(r.hint ? [h('p', { class: 'muted small rhint', text: r.hint })] : []),
     h('button', { class: 'act', onclick: () => explainRec(r) }, 'Як порахували', icon('chev', 14)));
   return card;
 }
 function explainRec(r) {
-  const row = (k, v) => h('div', { class: 'row tight' }, h('span', { class: 't', text: k }), h('span', { class: 'r' }, moneyEl(v)));
-  sheet(b => b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Скільки відкласти' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })),
+  const fp = r.floorParts || {}, row = (k, v) => h('div', { class: 'row tight' }, h('span', { class: 't', text: k }), h('span', { class: 'r' }, moneyEl(v)));
+  sheet(b => b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Куди відкласти' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })),
     h('div', { class: 'sbody' }, h('div', { class: 'card2 list' },
       row('Норма від прогнозу доходу', money(r.base)), r.extra ? row('З підсумків цілей (економія, штрафи)', '+' + money(r.extra)) : null,
       r.done ? row('Уже переказано цього місяця', '−' + money(r.done)) : null,
-      isNum(r.balEnd) ? row('Поточні на кінець місяця (прогноз)', money(r.balEnd)) : null,
-      row('Межа для покупок: понад ' + money(r.floor), money(r.cap)), row('Межа для довгострокових: понад ' + money(r.floorLong), money(r.capLong)),
-      row('Переказати', money(r.left)), r.keep ? row('Лишити на картці (подушка)', money(r.keep)) : null),
-    h('p', { class: 'muted small', text: 'Поточні кошти — це подушка. З них відкладаємо лише те, що за прогнозом лишиться на кінець місяця: на покупки — понад місяць базових витрат (або буфер), на довгострокові — понад ціль подушки. Порядок: внески на покупки (у валюті покупки), далі довгострокові: гривня ' + pctTxt(r.uahShare) + ', долар — решта. Валюту спершу бери ту, що вже є на поточних; решту — купити за курсом продажу ' + ((r.fx || {}).src || 'НБУ') + '. Частку гривні таблиця перераховує щомісяця (Settings B49).' }))),
-  { label: 'Скільки відкласти' });
+      r.gap ? row('Бракує до подушки', money(r.gap)) : null,
+      isNum(r.balEnd) ? row('Оперативні на кінець місяця (прогноз)', money(r.balEnd)) : null,
+      row('Лишити на картці: мінімум', money(fp.min || 0)), fp.fun ? row('… фонд задоволень', money(fp.fun)) : null, fp.econ ? row('… економія у фонд і резерв', money(fp.econ)) : null,
+      row('Можна перекласти', money(r.cap)), row('Переказати', money(r.left))),
+    h('p', { class: 'muted small', text: 'Відкладаємо з оперативних коштів (картка) те, що за прогнозом лишиться на кінець місяця понад залишок на картці. Сума — не менше норми; поки подушка неповна — стільки, скільки бракує. Черга: подушка (1 міс. у гривні, решта в доларі) → покупки з датою (щомісячний внесок) → покупки без дати → на довгострокові: гривня ' + pctTxt(r.uahShare) + ', долар — решта. Валюту спершу бери ту, що вже є на оперативних; решту — купити за курсом продажу ' + ((r.fx || {}).src || 'НБУ') + '.' }))),
+  { label: 'Куди відкласти' });
 }
 
 /* Фонд задоволень — лише показ */
@@ -182,6 +182,8 @@ function normCard(N, c) {
     const ahead = N.saved - N.trajNow;
     body = [h('div', { class: 'gnum' }, moneyEl(money(N.saved)), h('span', { class: 'muted' }, ' з ', moneyEl(money(N.goal)), ' за рік')), bar,
       h('small', { class: 'muted', text: (ahead >= 0 ? 'випереджаєш траєкторію на ' : 'відстаєш від траєкторії на ') + money(Math.abs(ahead)) + ' · перевірка ' + dShort(N.checkDate) })];
+    if (N.used > 0) sub.push(h('div', { class: 'fl' }, h('span', { class: 't', text: 'Використано на покупки з накопиченого' }), h('b', {}, moneyEl('−' + money(N.used)))),
+      h('div', { class: 'fl' }, h('span', { class: 't', text: 'Приріст капіталу' }), h('b', {}, moneyEl(money(N.capital)))));
     (N.checks || []).forEach(q => sub.push(h('div', { class: 'fl' }, h('span', { class: 't', text: (q.q === 4 ? 'Рік' : q.q + ' квартал') + ': ' + money(q.saved, { k: true }) + ' при ' + money(q.traj, { k: true }) }),
       h('b', { class: q.reward ? 'good' : '' }, moneyEl(q.reward ? '+' + money(q.reward) : q.pen ? '−' + money(q.pen) : '—')))));
   } else {
@@ -194,20 +196,24 @@ function normCard(N, c) {
     ...body, sub.length ? h('div', { class: 'flog' }, sub) : null);
 }
 
-/* 3) Подушка — поточні кошти в місяцях базових витрат; заощадження — довідково */
+/* 3) Подушка — поточні заощадження в місяцях базових витрат: 1 міс. у гривні, решта у валюті */
 function cushionCard(C) {
   const max = Math.max(C.target, C.months) || 1, bar = h('div', { class: 'gbar' }, h('i'), h('em'));
   bar.firstChild.style.width = (clamp01(C.months / max) * 100).toFixed(1) + '%';
   bar.firstChild.style.background = C.months >= C.target ? 'var(--sage)' : C.months < C.critical ? 'var(--clay)' : 'var(--sand)';
   bar.lastChild.style.left = (clamp01(C.target / max) * 100).toFixed(1) + '%';
-  const ok = C.months >= C.target, low = C.months < C.critical;
-  const kv = (k, v) => h('div', { class: 'fl' }, h('span', { class: 't', text: k }), h('b', { text: v }));
+  const ok = C.months >= C.target, low = C.months < C.critical, u = C.uah || {}, x = C.fx || {};
+  const kv = (k, v) => h('div', { class: 'fl' }, h('span', { class: 't', text: k }), h('b', {}, moneyEl(v)));
   return h('section', { class: 'card goal' },
     h('div', { class: 'gh' }, h('span', { class: 'ico' }, icon('shield', 16)), h('b', { text: 'Подушка безпеки' }),
       h('span', { class: 'mtag ' + (ok ? 'good' : low ? 'bad' : 'warn'), text: ok ? 'в нормі' : low ? 'менше місяця' : 'добудовуємо' })),
-    h('div', { class: 'gnum' }, h('span', { text: NF1.format(C.months) + ' міс.' }), h('span', { class: 'muted', text: ' з ' + C.target + ' · поточні кошти' })), bar,
-    h('small', { class: 'muted' }, moneyEl(money(C.current)), ' на картках і готівкою · місяць — ', moneyEl(money(C.base)), ' базових витрат'),
-    C.v === 2 ? h('div', { class: 'flog' }, kv('З доступними заощадженнями', NF1.format(C.withLiquid) + ' міс.'), kv('З усіма заощадженнями', NF1.format(C.allMonths) + ' з ' + C.allTarget + ' міс.')) : null);
+    h('div', { class: 'gnum' }, h('span', { text: NF1.format(C.months) + ' міс.' }), h('span', { class: 'muted', text: ' з ' + C.target + ' · поточні заощадження' })), bar,
+    h('small', { class: 'muted' }, moneyEl(money(C.current)), ' з ', moneyEl(money(C.targetUah || 0)), ' · місяць — ', moneyEl(money(C.base)), ' базових витрат'),
+    C.v === 3 ? h('div', { class: 'flog' },
+      kv('У гривні (1 міс.)', money(u.have || 0) + ' з ' + money(u.target || 0)),
+      kv('У валюті', money(x.have || 0) + ' з ' + money(x.target || 0)),
+      C.over > 0 ? kv('Понад подушку (покупки)', money(C.over)) : null,
+      kv('Довгострокові · друга лінія', money(C.long || 0)), kv('Оперативні (картка)', money(C.oper || 0))) : null);
 }
 
 /* Покупки */
@@ -248,7 +254,7 @@ function openGoalForm(x) {
   sheet(b => {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Скасувати' }), h('h2', { text: edit ? x.name : 'Нова покупка' }), h('span')));
     const body = h('div', { class: 'sbody' });
-    if (!edit) body.append(h('p', { class: 'muted small', text: 'Гроші на покупку відкладай у фонд покупок (Settings B40) — це теж заощадження. Коли купиш, віднеси витрату до «Цільові покупки» й заплати з фонду: тоді вона не зачепить ні бюджет, ні норму.' }));
+    if (!edit) body.append(h('p', { class: 'muted small', text: 'Гроші на покупку накопичуються на поточних заощадженнях після подушки — це теж заощадження. Коли купиш, переклади суму з банки на картку й прив’яжи витрату до покупки: тоді вона не зачепить бюджет місяця, а в «Цілях» з’явиться як використане з накопиченого.' }));
     const seg = h('div', { class: 'seg c3', role: 'tablist', 'aria-label': 'Валюта' }), paintSeg = () => seg.replaceChildren(...['UAH', 'USD', 'EUR'].map(c => h('button', { role: 'tab', 'aria-selected': String(f.cur === c), onclick: () => { f.cur = c; paintSeg(); } }, c)));
     paintSeg();
     const pr = h('div', { class: 'chips' }), paintPr = () => pr.replaceChildren(...[[1, 'Головна'], [2, 'Важлива'], [3, 'Колись']].map(([v, t]) =>
@@ -307,8 +313,9 @@ function openBoughtItem(x) {
 function goalsInfo(g) {
   return [
     'Цілі рахує таблиця за журналом операцій і бюджетом: підсумок місяця — 1-го числа, норма заощаджень — щокварталу, фонд задоволень змінюється лише нарахуваннями.',
-    'Подушка — поточні кошти (картки й готівка) в місяцях базових витрат. Заощадження показано довідково: їх не витрачають на щодень.',
-    'Фонд покупок — рахунки з Settings B40' + (g.fundAcc && g.fundAcc.length ? ' (' + g.fundAcc.join(', ') + ')' : '') + '. Купив — обери операцію з журналу: стаття «Цільові покупки» і ціна поставляться самі.'
+    'Рахунки мають три призначення: оперативні (картка на щодень), поточні заощадження (банки, валютні рахунки — доступні за день) і довгострокові (ОВДП, депозити).',
+    'Подушка — поточні заощадження до цілі ' + ((g.cushion || {}).target || 3) + ' міс. базових витрат: 1 міс. у гривні, решта в доларі. Що понад подушку — на покупки, далі — кандидат у довгострокові.',
+    'Норма заощаджень — частка доходу, яку відклав на будь-яку мету. Покупка з накопиченого — використання заощаджень: бюджет і норму не зачіпає, але зменшує приріст капіталу.'
   ];
 }
 

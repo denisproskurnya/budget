@@ -122,7 +122,7 @@ function drillFunds() {
   const n = NOW(), acc = T('accounts').filter(a => a['Ключ'] && num(a['Екв. UAH']) !== 0);
   const groups = new Map();
   for (const a of acc) { const g = a['Призначення'] || 'Інше'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a); }
-  const order = ['Поточні кошти', 'Цільові накопичення', 'Довгострокові заощадження'];
+  const order = ['Оперативні кошти', 'Поточні заощадження', 'Довгострокові заощадження'];
   const keys = [...groups.keys()].sort((a, b) => (order.indexOf(a) + 9) % 12 - (order.indexOf(b) + 9) % 12);
   sheet(box => {
     box.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Власні кошти' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })));

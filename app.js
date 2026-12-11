@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.11.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.12.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -802,7 +802,13 @@ function insights() {
       add('warn', 'target', b.name + ': ' + byDate(b.date) + ' не встигаєш',
         'Потрібно ' + money(b.perMonth) + ' на місяць, а за планом бюджету стільки не лишається' + (b.realYm ? '. Реально — ' + dLong(b.realYm) : '') + '. Перенеси дату або зменш суму.', 'реальна дата пізніше', 'goals');
     const cu = gl.cushion;
-    if (cu && cu.v === 2 && cu.months < cu.critical) add('bad', 'shield', 'Поточних коштів менше ніж на ' + cu.critical + ' міс.', 'Зараз ' + NF1.format(cu.months) + ' міс. базових витрат на картках і готівкою. Не переказуй на заощадження, доки подушка не відновиться.', NF1.format(cu.months) + ' міс.', 'goals');
+    if (cu && cu.v === 3 && cu.months < cu.critical) add('bad', 'shield', 'Подушка менша за ' + cu.critical + ' міс.', 'Зараз ' + NF1.format(cu.months) + ' міс. базових витрат на поточних заощадженнях. Поповнюй її першою — покупки почекають.', NF1.format(cu.months) + ' міс.', 'goals');
+    // М6: понад подушку й покупки накопичилось — запропонувати довгострокові.
+    const iv = gl.invest;
+    if (iv && iv.amount > 0) {
+      const u = Math.round(iv.amount * iv.share / 1000) * 1000;
+      add('info', 'trend', 'Вільні ' + money(iv.amount) + ' можна вкласти', 'Понад подушку й покупки. Орієнтир: ' + money(u) + ' — у гривневі ОВДП (≈ ' + pct(iv.rateUah, 1) + ', без податку; депозит — мінус 23% податку з відсотків), ' + money(iv.amount - u) + ' — у доларові (≈ ' + pct(iv.rateUsd, 1) + '). Частка гривні — ' + pct(iv.share, 0) + ' (Settings B49).', 'понад подушку', 'goals');
+    }
     // Підсумки: закриття місяця — перший тиждень, перевірка норми — перші 10 днів після кварталу.
     P = 4;
     const cl = gl.closing;
@@ -833,7 +839,7 @@ function insights() {
   P = 3;
   for (const bd of (S.snap.bonds || [])) {
     const dd = d2 => new Date(d2 + 'T12:00:00').toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
-    if (bd.days >= 0 && bd.days <= 30) add('warn', 'cal', bd.name + ': погашення ' + dd(bd.maturity), 'Повернеться ' + NF2.format(bd.bal) + ' ' + bd.cur + (bd.coupons.length ? ' і купон ≈ ' + NF2.format(bd.coupons[bd.coupons.length - 1].amt) + ' ' + bd.cur : '') + '. Заздалегідь виріши, куди далі: та сама ОВДП, інша чи доступна подушка — це рахунок заощаджень, не дохід.', 'за ' + plural(bd.days, 'день', 'дні', 'днів'));
+    if (bd.days >= 0 && bd.days <= 30) { const cn = ((S.snap.goals || {}).cushion || {}).need || 0; add('warn', 'cal', bd.name + ': погашення ' + dd(bd.maturity), 'Повернеться ' + NF2.format(bd.bal) + ' ' + bd.cur + (bd.coupons.length ? ' і купон ≈ ' + NF2.format(bd.coupons[bd.coupons.length - 1].amt) + ' ' + bd.cur : '') + '. ' + (cn > 0 ? 'Спершу доповни подушку на ' + money(cn) + ', решту реінвестуй' : 'Реінвестуй') + ': гривневі ОВДП ≈ ' + pct(((S.snap.goals || {}).rates || {}).uah || 0.145, 1) + ' чи доларові — за часткою гривні з «Цілей». Повернення тіла — не дохід.', 'за ' + plural(bd.days, 'день', 'дні', 'днів')); }
     const cp = (bd.coupons || []).find(c => { const k = (new Date(c.date + 'T12:00:00') - new Date()) / 86400000; return k >= -1 && k <= 14; });
     if (cp && !(bd.days <= 30)) add('info', 'coins', 'Купон ' + bd.name + ' ' + dd(cp.date), '≈ ' + NF2.format(cp.amt) + ' ' + bd.cur + ' (ставка ' + pct(bd.rate, 1) + ' / 2). У бюджеті — дохід «Відсотки».', '≈ ' + NF2.format(cp.amt) + ' ' + bd.cur);
   }
@@ -1262,7 +1268,7 @@ async function startDemo(q) {
 
 
 /* ---------- М4.1: призначення нового рахунку ---------- */
-const PURPOSES = [['Поточні кошти', 'Поточні', 'на щоденні витрати'], ['Цільові накопичення', 'Цільові', 'на покупки й цілі'], ['Довгострокові заощадження', 'Заощадження', 'подушка й довгострокові']];
+const PURPOSES = [['Оперативні кошти', 'Оперативні', 'картка на щоденні витрати'], ['Поточні заощадження', 'Поточні заощадження', 'подушка, покупки — доступні за день'], ['Довгострокові заощадження', 'Довгострокові', 'ОВДП, депозити']];
 function acctPurposeCard(a) {
   const amount = a.cur && a.cur !== 'UAH' && isNum(a.bal) ? NF2.format(a.bal) + ' ' + a.cur : isNum(a.uah) ? money(a.uah, { dec: true }) : '';
   return h('section', { class: 'card acctnew' },
@@ -1273,7 +1279,7 @@ function acctPurposeCard(a) {
       S.snap.acctTodo = (S.snap.acctTodo || []).filter(x => x.key !== a.key);
       saveBg('acct', { key: a.key, purpose: v }, 'acct:' + a.key, '«' + a.title + '» — ' + t.toLowerCase() + '.');
     } }, t))),
-    h('p', { class: 'muted small', text: 'Від призначення залежать поточні кошти, подушка й рекомендації відкладати.' }));
+    h('p', { class: 'muted small', text: 'Від призначення залежать подушка, «Можна витратити» й поради, куди відкладати.' }));
 }
 
 /* ---------- М4.1: діагностика зв’язку ---------- */
