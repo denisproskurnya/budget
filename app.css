@@ -549,3 +549,13 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 .card.acctnew .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .card.acctnew p { margin: 0; }
 .card.acctnew .chips { margin: 0; }
+
+/* М4.2 */
+.ibtn { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; color: var(--ink3); background: transparent; border: 0; margin-right: auto; margin-left: 4px; }
+.ibtn:active { background: var(--line); }
+.h1row .ibtn + .pchip, .h1row .ibtn + .pill { margin-left: 0; }
+.row.pick .chk { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--line2, #cfc9bf); display: grid; place-items: center; flex: none; }
+.row.pick[aria-pressed="true"] .chk { background: var(--ink); border-color: var(--ink); color: var(--bg, #fff); }
+.buyrow:empty { display: none; }
+.buyrow .chips { margin-bottom: 6px; }
+.card.fund .fmove { width: 100%; margin-top: 12px; justify-content: center; gap: 8px; }

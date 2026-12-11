@@ -169,11 +169,11 @@ function optimistic(action, p) {
 
 /* ---------- М4.1: рішення Вхідних збираються 1,5 с і йдуть одним запитом ---------- */
 const BATCH = { items: new Map(), t: 0, sending: false };
-function decideInbox(r, choice) {
+function decideInbox(r, choice, purchase) {
   closeSheet();
   const key = r['Ключ'];
   const prev = BATCH.items.get(key);
-  BATCH.items.set(key, { key, fp: r['Відбиток'], choice, was: prev ? prev.was : (r['Категорія / дія'] || '') });
+  BATCH.items.set(key, Object.assign({ key, fp: r['Відбиток'], choice, was: prev ? prev.was : (r['Категорія / дія'] || '') }, purchase ? { purchase } : {}));
   S.queue = (S.queue || []).filter(q => !(q.state === 'pending' && q.action === 'inbox' && q.mark === key));
   patchRows('inbox', 'Ключ', key, { 'Категорія / дія': choice });
   S.pending = S.pending || new Set(); S.pending.add(key);
@@ -187,7 +187,7 @@ async function sendBatch() {
   if (!BATCH.items.size) return;
   if (BATCH.sending) { BATCH.t = setTimeout(sendBatch, 1200); return; }
   const items = [...BATCH.items.values()]; BATCH.items.clear();
-  const send = items.map(({ key, fp, choice }) => ({ key, fp, choice })), keys = items.map(x => x.key);
+  const send = items.map(({ key, fp, choice, purchase }) => Object.assign({ key, fp, choice }, purchase ? { purchase } : {})), keys = items.map(x => x.key);
   BATCH.sending = true;
   let keep = false;
   try {
@@ -258,7 +258,8 @@ async function verifyBatch(items, n) {
 /* ---------- Екран ---------- */
 function renderOps() {
   const scr = h('main', { class: 'screen' + (S.prefs.hide ? ' hide' : ''), id: 'ops' });
-  scr.append(topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Операції' })));
+  scr.append(topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Операції' }), infoBtn('Операції', ['Вхідні — банківські операції, що чекають рішення. Кілька рішень поспіль надсилаються одним запитом.',
+    'Hold можна категоризувати й розділити вже зараз — розподіл застосується, щойно банк проведе операцію.', 'Журнал — останні 60 днів; старіші записи — у таблиці.'])));
   const n = opsBadge();
   const seg = h('div', { class: 'seg ops-seg', role: 'tablist', 'aria-label': 'Розділ' },
     h('button', { role: 'tab', 'aria-selected': String(OPS.view === 'inbox'), onclick: () => { OPS.view = 'inbox'; render(); } }, 'Вхідні' + (n ? ' · ' + n : '')),
@@ -282,7 +283,6 @@ function renderInbox(scr) {
   if (holds.length) {
     scr.append(h('div', { class: 'sec' }, h('h2', { text: 'Hold · суми попередні' })));
     scr.append(h('div', { class: 'card list' }, holds.map(r => txRowEl(r, dr[r['Ід']]))));
-    scr.append(h('p', { class: 'note', text: 'Hold можна категоризувати й розділити вже зараз — розподіл застосується, щойно банк проведе операцію.' }));
   }
 }
 
@@ -337,7 +337,6 @@ function renderLog(scr) {
       out.push(h('div', { class: 'card list' }, list.map(r => txRowEl(r, dr[r['Ід']]))));
     }
     if (!out.length) out.push(h('p', { class: 'note', text: s ? 'Нічого не знайдено.' : 'За останні 60 днів записів немає.' }));
-    out.push(h('p', { class: 'note', text: 'Журнал за 60 днів. Старіші записи — у таблиці.' }));
     box.replaceChildren(...out);
   }
   drawList();
@@ -387,7 +386,7 @@ function openInboxItem(r) {
     if (hold) body.append(noteEl('warn', 'Сума попередня. Категорію чи розподіл можна задати вже зараз — після проведення все звіриться автоматично.'));
     if (noteText(r['Коментар'])) body.append(noteEl('info', noteText(r['Коментар'])));
     if (dr) body.append(noteEl(dr.err ? 'bad' : 'info', dr.err ? 'Розподіл не застосовано: ' + dr.err : 'Збережено розподіл: ' + dr.parts.map(p => p.category + ' ' + showMinor(minor(p.amount))).join(', ') + '.'));
-    body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }));
+    body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }), h('div', { class: 'buyrow' }));
     if (actions.length) body.append(h('div', { class: 'lbl', text: 'АБО ДІЯ' }), h('div', { class: 'chips acts' }));
     b.append(body);
     const foot = h('div', { class: 'sfoot' });
@@ -404,13 +403,14 @@ function openInboxItem(r) {
       h('button', { class: 'chip link', onclick: () => pickCategory(type, st.choice, c => { st.choice = c; paint(); }) }, 'Усі категорії', icon('chev', 14)));
     const acts = $('.acts', box);
     if (acts) acts.replaceChildren(...actions.map(a => h('button', { class: 'chip', 'aria-pressed': String(st.choice === a), onclick: () => { st.choice = a; paint(); } }, a)));
+    buyChips($('.buyrow', box), st, () => paint(), 'choice');
     const g = $('.go', box);
     g.textContent = st.choice ? 'Зберегти · ' + st.choice : 'Обери категорію або дію';
     g.disabled = !st.choice;
   }
   async function save() {
     if (!st.choice) return;
-    decideInbox(r, st.choice);
+    decideInbox(r, st.choice, st.choice === BUYS_CAT ? st.purchase || '' : '');
   }
   paint();
 }
@@ -446,7 +446,10 @@ function openTxItem(r) {
     if (split) body.append(h('div', { class: 'lbl', text: 'РОЗПОДІЛ' }), h('div', { class: 'card2 list' }, group.map(x =>
       h('div', { class: 'row tight' }, (() => { const d = h('span', { class: 'dot' }); d.style.background = catColor(x['Категорія']); return d; })(),
         h('span', { class: 't' }, h('b', { text: x['Категорія'] })), h('span', { class: 'r' }, moneyEl(money(num(x['Сума']), { dec: true })))))));
-    if (canCat) body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }));
+    if (canCat) body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }), h('div', { class: 'buyrow' }));
+    const fm = ((G().fun || {}).moved || []).find(m => String(m.row) === String(r['Рядок']));
+    if (fm && r['Категорія'] === 'Фонд задоволень') body.append(noteEl('info', 'Оплачено з фонду задоволень. Було «' + fm.orig + '».'),
+      h('button', { class: 'btn soft', onclick: () => saveBg('goal', { op: 'fundback', row: fm.row }, r['Рядок'], 'Повернуто в «' + fm.orig + '».') }, 'Повернути в «' + fm.orig + '»'));
     if (cash) {
       body.append(h('div', { class: 'lbl', text: 'СУМА Й ДАТА' }),
         h('div', { class: 'two' },
@@ -469,11 +472,15 @@ function openTxItem(r) {
     if (f.cat && !top.includes(f.cat)) top.unshift(f.cat);
     c.replaceChildren(...top.map(x => catChipEl(x, f.cat === x, () => { f.cat = x; paint(); })),
       h('button', { class: 'chip link', onclick: () => pickCategory(type, f.cat, x => { f.cat = x; paint(); }) }, 'Усі категорії', icon('chev', 14)));
+    buyChips($('.buyrow', box), f, () => paint());
   }
+  const linkNow = (((G().links) || []).find(l => String(l.row) === String(r['Рядок'])) || {}).id || '';
+  f.purchase = linkNow;
   const ref = { row: num(r['Рядок']), id: r['Ід'] || '', was: r['Категорія'] || '', sum: sum };
   async function save() {
     const p = Object.assign({ op: 'edit' }, ref);
     if (canCat && f.cat !== ref.was) p.category = f.cat;
+    if (canCat && f.cat === BUYS_CAT && (f.purchase || '') !== linkNow) p.purchase = f.purchase || '';
     if (f.comment.trim() !== String(r['Коментар'] || '')) p.comment = f.comment.trim();
     if (cash) {
       if (f.merchant.trim() !== String(r['Продавець'] || '')) p.merchant = f.merchant.trim();
@@ -687,4 +694,17 @@ function scaleMinor(vals, total) {
   let big = 0; vals.forEach((v, i) => { if (v > vals[big]) big = i; });
   out[big] += total - out.reduce((a, v) => a + v, 0);
   return out;
+}
+
+
+/* ---------- М4.2: «Цільові покупки» → яка покупка з «Цілей» ---------- */
+const BUYS_CAT = 'Цільові покупки';
+function buyChips(box, st, repaint, key) {
+  if (!box) return;
+  const cat = st[key || 'cat'], buys = ((G().buys) || []).filter(b => b.status === 'Активна' || b.id === st.purchase);
+  if (cat !== BUYS_CAT || !buys.length) { box.replaceChildren(); return; }
+  box.replaceChildren(h('div', { class: 'lbl', text: 'ПОКУПКА З «ЦІЛЕЙ»' }), h('div', { class: 'chips' },
+    buys.map(b => h('button', { class: 'chip', 'aria-pressed': String(st.purchase === b.id), onclick: () => { st.purchase = b.id; repaint(); } }, b.name)),
+    h('button', { class: 'chip', 'aria-pressed': String(!st.purchase), onclick: () => { st.purchase = ''; repaint(); } }, 'Без прив’язки')),
+    h('p', { class: 'muted small', text: 'Прив’язана покупка позначиться купленою за ціною операції; у бюджет і норму вона не піде.' }));
 }

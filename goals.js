@@ -22,7 +22,7 @@ function ringsData(g) {
     const v = N.eligible ? (N.trajNow > 0 ? N.saved / N.trajNow : 0) : (N.rate !== null ? N.rate / N.target : 0);
     out.push({ k: 'Норма', v, txt: pctTxt(N.rate) + ' з ' + pctTxt(N.target), color: 'var(--sand)' });
   }
-  if (C) out.push({ k: 'Подушка', v: C.months / C.target, txt: NF1.format(C.months) + ' з ' + C.target + ' міс.', color: 'var(--ink2)' });
+  if (C) out.push({ k: 'Подушка', v: C.target ? C.months / C.target : 0, txt: NF1.format(C.months) + ' з ' + C.target + ' міс.', color: 'var(--ink2)' });
   return out;
 }
 function ringsSvg(list) {
@@ -44,13 +44,9 @@ function ringsSvg(list) {
 /* ---------- Екран ---------- */
 function renderGoals() {
   const scr = h('main', { class: 'screen' + (S.prefs.hide ? ' hide' : ''), id: 'goals' });
-  scr.append(topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Цілі' }),
-    h('button', { class: 'pchip', onclick: () => openGoalForm() }, icon('plus', 16), 'Покупка')));
-  const all = insights().filter(x => x.lvl === 'bad' || x.lvl === 'warn');
-  if (all.length) scr.append(h('button', { class: 'card attn', onclick: () => { S.tab = 'tips'; window.scrollTo(0, 0); render(); } },
-    h('span', { class: 'ico ' + (all.some(x => x.lvl === 'bad') ? 'bad' : 'warn') }, icon('alert', 18)),
-    h('span', { class: 't' }, h('b', { text: 'Потребує уваги · ' + all.length }), h('small', { text: all[0].title })), icon('chev', 16, 'chev')));
   const g = G();
+  scr.append(topBar(), h('div', { class: 'h1row' }, h('h1', { class: 'h1', text: 'Цілі' }), infoBtn('Як рахуються цілі', goalsInfo(g)),
+    h('button', { class: 'pchip', onclick: () => openGoalForm() }, icon('plus', 16), 'Покупка')));
   if (g.err) { scr.append(alertEl('bad', 'Цілі не прочитано: ' + g.err)); return scr; }
   if (g.v !== 2) { scr.append(alertEl('warn', 'Таблиця ще на старій версії цілей. Онови скрипт (Mobile.gs М4.0).')); return scr; }
   const rings = ringsData(g);
@@ -70,23 +66,36 @@ function renderGoals() {
   act.forEach((b, i) => scr.append(buyCard(b, i ? 0 : g.streak)));
   if (done.length) scr.append(h('button', { class: 'card goal bought', onclick: () => openBought(done) }, h('span', { class: 'ico' }, icon('check', 18)),
     h('span', { class: 't' }, h('b', { text: 'Куплено · ' + done.length }), h('small', { text: done.slice(0, 3).map(b => b.name).join(', ') })), icon('chev', 16, 'chev')));
-  scr.append(h('p', { class: 'note', text: 'Цілі рахує таблиця за журналом операцій і бюджетом: підсумок місяця — 1-го числа, норма — щокварталу, фонд задоволень змінюється лише нарахуваннями. Фонд покупок — рахунки з Settings B40' + (g.fundAcc && g.fundAcc.length ? ' (' + g.fundAcc.join(', ') + ')' : '') + '.' }));
   return scr;
 }
 
 /* «Скільки відкласти цього місяця» */
+const fxTxt = v => NF2.format(v).replace(/,?0+$/, m => (m.startsWith(',') ? '' : m));
+function recLine(x) {
+  const sub = [x.why];
+  if (x.cur !== 'UAH' && (x.own > 0 || x.buy > 0)) {
+    if (x.own > 0) sub.push('з поточних ' + curMoney(x.own, x.cur));
+    if (x.buy > 0) sub.push('купити ' + curMoney(x.buy, x.cur) + ' за ' + fxTxt(x.rate) + ' (' + (x.src || 'НБУ') + ')');
+  }
+  return h('div', { class: 'rl' }, h('span', { class: 't' }, h('b', { text: x.to || 'рахунок заощаджень' }), h('small', { text: sub.join(' · ') })),
+    h('b', { class: 'r' }, moneyEl(curMoney(x.amt, x.cur))));
+}
 function recCard(r) {
-  const card = h('section', { class: 'card rec' });
+  const card = h('section', { class: 'card rec' }), C = G().cushion || {};
   if (!(r.left > 0)) {
-    card.append(h('div', { class: 'rh' }, h('span', { class: 'ico good' }, icon('check', 18)), h('div', {},
-      h('b', { text: r.want > 0 && r.done >= r.want ? 'Цього місяця вже відкладено ' + money(r.done) : 'Відкладати цього місяця нема з чого' }),
-      h('small', { class: 'muted', text: r.want > 0 && r.done >= r.want ? 'План заощаджень місяця виконано.' : 'За прогнозом на поточних лишиться не більше буфера ' + money(5000) + '. Тримай витрати в плані — і наприкінці місяця щось лишиться.' }))));
+    const doneAll = r.want > 0 && r.done >= r.want;
+    const keepTxt = r.keep > 0 ? money(r.keep) + ' за прогнозом лишаться на картці — це твоя подушка (' + NF1.format(C.months || 0) + ' з ' + (C.target || 3) + ' міс.). Відкладати на довгострокові — коли поточних буде понад ' + money(r.floorLong) + '.'
+      : 'За прогнозом на поточних на кінець місяця лишиться ' + (isNum(r.balEnd) ? money(r.balEnd) : 'мало') + ' — не більше «підлоги» ' + money(r.floor) + '. Тримай витрати в плані.';
+    card.append(h('div', { class: 'rh' }, h('span', { class: 'ico ' + (doneAll ? 'good' : r.keep > 0 ? 'sand' : 'warn') }, icon(doneAll ? 'check' : 'shield', 18)), h('div', {},
+      h('b', { text: doneAll ? 'Цього місяця вже відкладено ' + money(r.done) : r.keep > 0 ? 'Переказувати нічого — копимо подушку' : 'Відкладати цього місяця нема з чого' }),
+      h('small', { class: 'muted', text: doneAll ? 'План заощаджень місяця виконано.' : keepTxt }))),
+      h('button', { class: 'act', onclick: () => explainRec(r) }, 'Як порахували', icon('chev', 14)));
     return card;
   }
   card.append(h('div', { class: 'cap', text: r.waitPayday ? 'ПІСЛЯ ЗАРПЛАТИ ' + r.payday + '-ГО ВІДКЛАДИ' : 'ВІДКЛАДИ ЦЬОГО МІСЯЦЯ' }),
     h('div', { class: 'fsum' }, moneyEl(money(r.left))),
-    h('div', { class: 'rlines' }, r.lines.map(x => h('div', { class: 'rl' }, h('span', { class: 't' }, h('b', { text: x.to || 'рахунок заощаджень' }), h('small', { text: x.why })),
-      h('b', { class: 'r' }, moneyEl(curMoney(x.amt, x.cur)))))),
+    h('div', { class: 'rlines' }, r.lines.map(recLine)),
+    ...(r.keep > 0 ? [h('p', { class: 'muted small rhint', text: 'Ще ' + money(r.keep) + ' лиши на картці — подушка ' + NF1.format(C.months || 0) + ' з ' + (C.target || 3) + ' міс.' })] : []),
     ...(r.hint ? [h('p', { class: 'muted small rhint', text: r.hint })] : []),
     h('button', { class: 'act', onclick: () => explainRec(r) }, 'Як порахували', icon('chev', 14)));
   return card;
@@ -96,8 +105,11 @@ function explainRec(r) {
   sheet(b => b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Скільки відкласти' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })),
     h('div', { class: 'sbody' }, h('div', { class: 'card2 list' },
       row('Норма від прогнозу доходу', money(r.base)), r.extra ? row('З підсумків цілей (економія, штрафи)', '+' + money(r.extra)) : null,
-      r.done ? row('Уже переказано цього місяця', '−' + money(r.done)) : null, row('Межа: поточні на кінець місяця − буфер', money(r.cap)), row('Лишилось відкласти', money(r.left))),
-    h('p', { class: 'muted small', text: 'Порядок: спершу подушка, якщо доступних коштів менше ніж на місяць; далі внески на покупки (у валюті покупки); далі доступна подушка до 3 місяців; решта — довгострокові: гривня ' + pctTxt(r.uahShare) + ', долар — решта. Частку гривні таблиця перераховує щомісяця за обліковою ставкою НБУ, інфляцією й курсом (Settings B49).' }))),
+      r.done ? row('Уже переказано цього місяця', '−' + money(r.done)) : null,
+      isNum(r.balEnd) ? row('Поточні на кінець місяця (прогноз)', money(r.balEnd)) : null,
+      row('Межа для покупок: понад ' + money(r.floor), money(r.cap)), row('Межа для довгострокових: понад ' + money(r.floorLong), money(r.capLong)),
+      row('Переказати', money(r.left)), r.keep ? row('Лишити на картці (подушка)', money(r.keep)) : null),
+    h('p', { class: 'muted small', text: 'Поточні кошти — це подушка. З них відкладаємо лише те, що за прогнозом лишиться на кінець місяця: на покупки — понад місяць базових витрат (або буфер), на довгострокові — понад ціль подушки. Порядок: внески на покупки (у валюті покупки), далі довгострокові: гривня ' + pctTxt(r.uahShare) + ', долар — решта. Валюту спершу бери ту, що вже є на поточних; решту — купити за курсом продажу ' + ((r.fx || {}).src || 'НБУ') + '. Частку гривні таблиця перераховує щомісяця (Settings B49).' }))),
   { label: 'Скільки відкласти' });
 }
 
@@ -111,6 +123,7 @@ function fundCard(g) {
       h('small', { class: 'muted', text: f.plan > 0 ? 'план статті цього місяця ' + money(f.plan) + (f.spent ? ' · витрачено ' + money(f.spent) + ' · лишилось ' + money(left) : '') : 'нараховується за дотримання бюджету й норми' }))),
     recent.length ? h('div', { class: 'flog' }, recent.map(x => h('div', { class: 'fl' }, h('span', { class: 't', text: x.note }),
       h('b', { class: x.kind === 'Фонд +' ? 'good' : '' }, moneyEl((x.kind === 'Фонд +' ? '+' : '−') + money(x.sum)))))) : null,
+    h('button', { class: 'btn soft fmove', onclick: () => openFundMove(g) }, icon('gift', 18), 'Оплатити витрати з фонду'),
     h('div', { class: 'fbtn' },
       h('button', { class: 'btn soft', onclick: () => explainFund(g) }, 'Як нараховується'),
       (f.log || []).length ? h('button', { class: 'btn soft', onclick: () => openFundLog(f) }, 'Історія') : null));
@@ -146,7 +159,8 @@ function budgetCard(g) {
   bar.lastChild.style.left = (clamp01(L.plan / Math.max(L.plan, L.forecast)) * 100).toFixed(1) + '%';
   if (L.econ < 0) bar.firstChild.style.background = 'var(--clay)'; else bar.firstChild.style.background = 'var(--sage)';
   const res = L.econ >= 0
-    ? 'Якщо так і буде: +' + money(L.fun) + ' у фонд, ' + money(L.save) + ' відкласти, решта — у резерв наступного місяця.'
+    ? 'Якщо так і буде: +' + money(L.fun) + ' у фонд, ' + money(L.save) + ' відкласти, решта — у резерв наступного місяця.' +
+      (isNum(L.saveCash) && L.saveCash < L.save ? ' Але живими грошима відкласти вийде лише ' + money(L.saveCash) + ': на картці на кінець місяця за прогнозом ' + money(L.balEnd) + ' при «підлозі» ' + money(L.floor) + '.' : '')
     : (L.pen > 0 ? 'Перевитрата понад допуск: ≈ ' + money(L.pen) + ' піде з фонду в заощадження.' : 'Перевитрату покриє ' + (L.carryIn > 0 ? 'перехідний залишок і ' : '') + 'допуск ' + money(L.tol) + ' — без штрафу.');
   return h('section', { class: 'card goal' },
     h('div', { class: 'gh' }, h('span', { class: 'ico ' + (L.econ >= 0 ? 'good' : 'clay') }, icon('scale', 16)), h('b', { text: 'Бюджет місяця' }),
@@ -180,21 +194,20 @@ function normCard(N, c) {
     ...body, sub.length ? h('div', { class: 'flog' }, sub) : null);
 }
 
-/* 3) Подушка */
+/* 3) Подушка — поточні кошти в місяцях базових витрат; заощадження — довідково */
 function cushionCard(C) {
-  const line = (label, v, target, marks) => {
-    const max = Math.max(target, v) || 1, bar = h('div', { class: 'gbar thin' }, h('i'), h('em'));
-    bar.firstChild.style.width = (clamp01(v / max) * 100).toFixed(1) + '%';
-    bar.firstChild.style.background = v >= target ? 'var(--sage)' : v < (marks || 0) ? 'var(--clay)' : 'var(--sand)';
-    bar.lastChild.style.left = (clamp01(target / max) * 100).toFixed(1) + '%';
-    return h('div', { class: 'cl' }, h('div', { class: 'clh' }, h('span', { text: label }), h('b', { text: NF1.format(v) + ' з ' + target + ' міс.' })), bar);
-  };
-  const ok = C.months >= C.target && C.liquidMonths >= C.liquidTarget;
+  const max = Math.max(C.target, C.months) || 1, bar = h('div', { class: 'gbar' }, h('i'), h('em'));
+  bar.firstChild.style.width = (clamp01(C.months / max) * 100).toFixed(1) + '%';
+  bar.firstChild.style.background = C.months >= C.target ? 'var(--sage)' : C.months < C.critical ? 'var(--clay)' : 'var(--sand)';
+  bar.lastChild.style.left = (clamp01(C.target / max) * 100).toFixed(1) + '%';
+  const ok = C.months >= C.target, low = C.months < C.critical;
+  const kv = (k, v) => h('div', { class: 'fl' }, h('span', { class: 't', text: k }), h('b', { text: v }));
   return h('section', { class: 'card goal' },
     h('div', { class: 'gh' }, h('span', { class: 'ico' }, icon('shield', 16)), h('b', { text: 'Подушка безпеки' }),
-      h('span', { class: 'mtag ' + (ok ? 'good' : C.liquidMonths < C.critical ? 'bad' : 'warn'), text: ok ? 'в нормі' : C.liquidMonths < C.critical ? 'мало доступних' : 'добудовуємо' })),
-    line('Усі заощадження', C.months, C.target), line('Доступні одразу (без ОВДП і депозитів)', C.liquidMonths, C.liquidTarget, C.critical),
-    h('small', { class: 'muted', text: 'Місяць — ' + money(C.base) + ' базових витрат. Фонд покупок у подушку не входить: покупки не з’їдають запас.' }));
+      h('span', { class: 'mtag ' + (ok ? 'good' : low ? 'bad' : 'warn'), text: ok ? 'в нормі' : low ? 'менше місяця' : 'добудовуємо' })),
+    h('div', { class: 'gnum' }, h('span', { text: NF1.format(C.months) + ' міс.' }), h('span', { class: 'muted', text: ' з ' + C.target + ' · поточні кошти' })), bar,
+    h('small', { class: 'muted' }, moneyEl(money(C.current)), ' на картках і готівкою · місяць — ', moneyEl(money(C.base)), ' базових витрат'),
+    C.v === 2 ? h('div', { class: 'flog' }, kv('З доступними заощадженнями', NF1.format(C.withLiquid) + ' міс.'), kv('З усіма заощадженнями', NF1.format(C.allMonths) + ' з ' + C.allTarget + ' міс.')) : null);
 }
 
 /* Покупки */
@@ -260,20 +273,83 @@ function openGoalForm(x) {
   }
 }
 function openBuy(x) {
-  const f = { paid: String(Math.round(x.targetUah || 0)) };
+  const list = buyCandidates(x);
   sheet(b => b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Скасувати' }), h('h2', { text: 'Купив · ' + x.name }), h('span')),
+    h('div', { class: 'sbody' },
+      h('p', { class: 'muted small', text: 'Обери операцію з журналу: стаття стане «Цільові покупки», ціна візьметься з операції, у бюджет і норму вона не піде. Якщо дешевше за ціль ' + money(x.targetUah) + ' — половина різниці у фонд задоволень.' }),
+      list.length ? h('div', { class: 'card2 list' }, list.map(r => txPickRow(r, false, () => saveBg('goal', { op: 'link', id: x.id, row: num(r['Рядок']) }, null, 'Вітаю з покупкою!')))) : h('p', { class: 'note', text: 'За 60 днів витрат немає.' }),
+      h('button', { class: 'btn soft', onclick: () => openBuyManual(x) }, 'Без операції — вкажу ціну'))), { full: true, label: 'Купив' });
+}
+function openBuyManual(x) {
+  const f = { paid: String(Math.round(x.targetUah || 0)) };
+  sheet(b => b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: () => b._close(), text: 'Назад' }), h('h2', { text: 'Ціна · ' + x.name }), h('span')),
     h('div', { class: 'sbody' }, h('div', { class: 'lbl', text: 'СКІЛЬКИ ЗАПЛАТИВ, ₴' }),
       h('label', { class: 'field' }, h('input', { inputmode: 'decimal', value: f.paid, 'aria-label': 'Ціна', 'data-autofocus': true, oninput: e => { f.paid = e.target.value; } })),
-      h('p', { class: 'muted small', text: 'Ціль — ' + money(x.targetUah) + '. Якщо заплатив менше, половина різниці піде у фонд задоволень.' })),
+      h('p', { class: 'muted small', text: 'Ціль — ' + money(x.targetUah) + '. Операцію можна прив’язати пізніше: у журналі обери статтю «Цільові покупки» й покупку.' })),
     h('div', { class: 'sfoot' }, h('button', { class: 'btn go', text: 'Позначити купленим', onclick: () => {
       if (!(minor(f.paid) > 0)) return toast('Вкажи ціну.');
       saveBg('goal', { op: 'buy', id: x.id, paid: fromMinor(minor(f.paid)) }, null, 'Вітаю з покупкою!');
-    } }))), { label: 'Купив' });
+    } }))), { label: 'Ціна', stack: true });
 }
 function openBoughtItem(x) {
   sheet(b => b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: x.name }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Закрити' })),
     h('div', { class: 'sbody' }, h('p', { text: 'Куплено ' + dShort(x.bought) + ' за ' + money(x.paid) + (x.early ? ', раніше строку' : '') + (x.bargain > 0 ? '; +' + money(x.bargain) + ' у фонд за вигідну ціну' : '') + '.' }),
-      h('div', { class: 'card2 list' }, h('button', { class: 'row danger', onclick: () => saveBg('goal', { op: 'unbuy', id: x.id }, null, 'Покупку скасовано.') },
+      (x.ops || []).length ? h('div', { class: 'lbl', text: 'ОПЕРАЦІЇ' }) : null,
+      (x.ops || []).length ? h('div', { class: 'card2 list' }, x.ops.map(o => h('button', { class: 'row tight', onclick: () => saveBg('goal', { op: 'unlink', id: x.id, row: o.row }, null, 'Зв’язок прибрано.') },
+        h('span', { class: 't' }, h('b', { text: dShort(o.d) + ' · рядок ' + o.row }), h('small', { text: 'торкнись, щоб відв’язати' })), h('span', { class: 'r' }, moneyEl(money(o.uah, { dec: true })))))) : null,
+      (x.ops || []).length ? null : h('div', { class: 'card2 list' }, h('button', { class: 'row danger', onclick: () => saveBg('goal', { op: 'unbuy', id: x.id }, null, 'Покупку скасовано.') },
         h('span', { class: 't' }, h('b', { text: 'Скасувати покупку' }), h('small', { text: 'ціль знову стане активною; бонус за ціну повернеться' })))))),
   { label: x.name });
+}
+
+
+/* ---------- М4.2: пояснення за значком «i» ---------- */
+function goalsInfo(g) {
+  return [
+    'Цілі рахує таблиця за журналом операцій і бюджетом: підсумок місяця — 1-го числа, норма заощаджень — щокварталу, фонд задоволень змінюється лише нарахуваннями.',
+    'Подушка — поточні кошти (картки й готівка) в місяцях базових витрат. Заощадження показано довідково: їх не витрачають на щодень.',
+    'Фонд покупок — рахунки з Settings B40' + (g.fundAcc && g.fundAcc.length ? ' (' + g.fundAcc.join(', ') + ')' : '') + '. Купив — обери операцію з журналу: стаття «Цільові покупки» і ціна поставляться самі.'
+  ];
+}
+
+/* ---------- М4.2: «Купив» → операція з журналу ---------- */
+function buyCandidates(x) {
+  const target = x.targetUah || 0, linked = new Set(((G().links) || []).map(l => String(l.row)));
+  return T('recent').filter(r => r['Тип'] === 'Витрата' && r['Розділено'] !== true && !linked.has(String(r['Рядок'])) && r['Категорія'] !== 'Фонд задоволень')
+    .map(r => ({ r, d: Math.abs(num(r['Сума UAH']) - target) / Math.max(1, target) + (r['Категорія'] === 'Цільові покупки' ? -1 : 0) }))
+    .sort((a, b) => a.d - b.d).slice(0, 15).map(z => z.r);
+}
+function txPickRow(r, on, fn) {
+  return h('button', { class: 'row tight pick', 'aria-pressed': String(!!on), onclick: fn },
+    h('span', { class: 'chk', 'aria-hidden': 'true' }, on ? icon('check', 14) : null),
+    h('span', { class: 't' }, h('b', { text: r['Продавець'] || r['Категорія'] || '—' }), h('small', { text: [fmtWhen(r['Дата']), r['Категорія']].filter(Boolean).join(' · ') })),
+    h('span', { class: 'r' }, moneyEl(money(-num(r['Сума UAH']), { dec: true }))));
+}
+
+/* ---------- М4.2: перенести витрати у фонд задоволень ---------- */
+function openFundMove(g) {
+  const f = g.fun || {}, ym = todayIso().slice(0, 7), sel = new Set();
+  const list = T('recent').filter(r => r['Тип'] === 'Витрата' && String(r['Дата'] || '').slice(0, 7) === ym && r['Розділено'] !== true &&
+    !['Фонд задоволень', 'Цільові покупки'].includes(r['Категорія']) && !isPending(r['Рядок']));
+  const moved = f.moved || [];
+  const box = sheet(b => {
+    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Скасувати' }), h('h2', { text: 'У фонд задоволень' }), h('span')));
+    const body = h('div', { class: 'sbody' });
+    body.append(h('p', { class: 'muted small', text: 'Обери витрати цього місяця, які оплачуєш із фонду: вони перейдуть у статтю «Фонд задоволень» і не зачеплять бюджет. Попередня стаття збережеться в журналі — можна повернути.' }),
+      h('div', { class: 'card2 list picks' }),
+      moved.length ? h('div', { class: 'lbl', text: 'УЖЕ З ФОНДУ' }) : null,
+      moved.length ? h('div', { class: 'card2 list' }, moved.map(m => h('button', { class: 'row tight', onclick: () => saveBg('goal', { op: 'fundback', row: m.row }, null, 'Повернуто в «' + m.orig + '».') },
+        h('span', { class: 't' }, h('b', { text: m.desc || m.orig }), h('small', { text: dShort(m.d) + ' · було «' + m.orig + '» · торкнись, щоб повернути' })), h('span', { class: 'r' }, moneyEl(money(-m.uah, { dec: true })))))) : null);
+    b.append(body, h('div', { class: 'sfoot' }, h('button', { class: 'btn go', onclick: save })));
+  }, { full: true, label: 'У фонд задоволень' });
+  function paint() {
+    const sum = list.filter(r => sel.has(r['Рядок'])).reduce((s, r) => s + num(r['Сума UAH']), 0);
+    $('.picks', box).replaceChildren(...(list.length ? list.map(r => txPickRow(r, sel.has(r['Рядок']), () => { sel.has(r['Рядок']) ? sel.delete(r['Рядок']) : sel.add(r['Рядок']); paint(); }))
+      : [h('p', { class: 'note', text: 'Цього місяця витрат для перенесення немає.' })]));
+    const g2 = $('.go', box), left = (f.balance || 0) - sum;
+    g2.textContent = sel.size ? 'Перенести · ' + money(sum) + (left < 0 ? ' (понад фонд ' + money(-left) + ')' : '') : 'Обери витрати';
+    g2.disabled = !sel.size;
+  }
+  function save() { if (sel.size) saveBg('goal', { op: 'fundmove', rows: [...sel].map(num) }, null, 'Перенесено у фонд.'); }
+  paint();
 }
