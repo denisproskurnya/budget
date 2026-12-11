@@ -52,7 +52,7 @@ async function edit(action, payload, okMsg) {
   } catch (e) {
     if (e.code === 'auth') { await lockOut('Телефон відключено в таблиці. Підключи його знову.'); return false; }
     if (e.code === 'busy') return 'busy';
-    if (e.code === 'net' && navigator.onLine !== false) return 'slow';   // відповідь не дочекались — зміна, найімовірніше, вже в таблиці
+    if (e.code === 'net' && !isOffline(e)) return 'slow';   // відповідь не дочекались — зміна, найімовірніше, вже в таблиці
     const old = /Невідома дія/.test(e.message || '');
     toast(e.code === 'net' ? 'Немає зв’язку з таблицею. Спробуй, коли з’явиться інтернет.'
       : old ? 'Скрипт у таблиці ще старий: встав новий Mobile.gs і онови версію розгортання.' : e.message, null, null, 5200);
@@ -73,6 +73,7 @@ function saveBg(action, payload, mark, okMsg) {
     S.queue = S.queue.filter(q => !(q.mark === String(mark) && q.state === 'pending')); persist();
   }
   if (mark) S.pending.add(String(mark));
+  optimistic(action, payload);
   S.keepScroll = true; render();
   toast('Зберігаю в таблицю…', null, null, 60000);
   edit(action, payload, okMsg).then(ok => {
@@ -134,8 +135,125 @@ function savedState(action, p) {
   }
   return null;
 }
-const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі' };
-const isPending = k => !!((S.pending && S.pending.has(String(k))) || (S.queue || []).some(q => q.state === 'pending' && q.mark === String(k)));
+const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі', acct: 'призначення рахунку' };
+const isPending = k => !!((S.pending && S.pending.has(String(k))) || (S.queue || []).some(q => q.state === 'pending' && (q.mark === String(k) || (q.marks || []).includes(String(k)))));
+
+/* ---------- М4.1: локальні зміни знімка — результат видно одразу, повний знімок приходить у фоні ---------- */
+function patchRows(name, col, val, fields, remove) {
+  const t = S.snap && S.snap[name];
+  if (!Array.isArray(t) || !t.length) return false;
+  const hd = t[0], ci = hd.indexOf(col);
+  if (ci < 0) return false;
+  let hit = false;
+  for (let i = t.length - 1; i >= 1; i--) {
+    if (String(t[i][ci]) !== String(val)) continue;
+    hit = true;
+    if (remove) { t.splice(i, 1); continue; }
+    for (const [k, v] of Object.entries(fields || {})) { const j = hd.indexOf(k); if (j >= 0) t[i][j] = v; }
+  }
+  return hit;
+}
+function optimistic(action, p) {
+  try {
+    if (action === 'tx' && p.op === 'edit') {
+      const f = {};
+      if (p.category) f['Категорія'] = p.category;
+      if (p.comment !== undefined) f['Коментар'] = p.comment;
+      if (p.merchant !== undefined) f['Продавець'] = p.merchant;
+      patchRows('recent', 'Рядок', p.row, f);
+    }
+    if (action === 'tx' && p.op === 'delete') patchRows('recent', 'Рядок', p.row, null, true);
+    if (action === 'split' && p.key) patchRows('inbox', 'Ключ', p.key, { 'Категорія / дія': 'Розділити витрату' });
+  } catch (_) {}
+}
+
+/* ---------- М4.1: рішення Вхідних збираються 1,5 с і йдуть одним запитом ---------- */
+const BATCH = { items: new Map(), t: 0, sending: false };
+function decideInbox(r, choice) {
+  closeSheet();
+  const key = r['Ключ'];
+  const prev = BATCH.items.get(key);
+  BATCH.items.set(key, { key, fp: r['Відбиток'], choice, was: prev ? prev.was : (r['Категорія / дія'] || '') });
+  S.queue = (S.queue || []).filter(q => !(q.state === 'pending' && q.action === 'inbox' && q.mark === key));
+  patchRows('inbox', 'Ключ', key, { 'Категорія / дія': choice });
+  S.pending = S.pending || new Set(); S.pending.add(key);
+  clearTimeout(BATCH.t); BATCH.t = setTimeout(sendBatch, 1500);
+  S.keepScroll = true; render();
+  const n = BATCH.items.size;
+  toast(n > 1 ? 'Рішень: ' + n + ' — надішлю разом.' : 'Зберігаю…', null, null, 2500);
+}
+async function sendBatch() {
+  clearTimeout(BATCH.t);
+  if (!BATCH.items.size) return;
+  if (BATCH.sending) { BATCH.t = setTimeout(sendBatch, 1200); return; }
+  const items = [...BATCH.items.values()]; BATCH.items.clear();
+  const send = items.map(({ key, fp, choice }) => ({ key, fp, choice })), keys = items.map(x => x.key);
+  BATCH.sending = true;
+  let keep = false;
+  try {
+    let j;
+    try { j = await api('batch', { items: send, lite: 1 }); }
+    catch (e) {
+      // Скрипт у таблиці ще старий (без batch) — надсилаємо по одному, як раніше.
+      if (e.code !== 'input' || !/Невідома дія/.test(e.message || '')) throw e;
+      const res = [];
+      for (const x of send) { try { const r = await api('inbox', Object.assign({ lite: 1 }, x)); res.push({ key: x.key, ok: true, msg: r.msg, status: '' }); } catch (er) { if (er.code === 'net' || er.code === 'busy' || er.code === 'auth') throw er; res.push({ key: x.key, ok: false, msg: er.message }); } }
+      j = { items: res, msg: res.every(x => x.ok) ? (res.length > 1 ? 'Збережено рішень: ' + res.length + '.' : res[0].msg) : '' };
+    }
+    applyBatchResult(j.items || [], items);
+    if (j.msg) toast(j.msg, null, null, 4200);
+    setTimeout(() => refresh(true), 300);
+  } catch (e) {
+    if (e.code === 'auth') { await lockOut('Телефон відключено в таблиці. Підключи його знову.'); return; }
+    if (e.code === 'busy') {
+      keep = true;
+      S.queue.push({ id: 'b' + Date.now().toString(36), action: 'batch', payload: { items: send }, marks: keys, mark: keys[0],
+        label: plural(keys.length, 'рішення', 'рішення', 'рішень') + ' Вхідних', state: 'pending', sendAt: Date.now() + 30000, created: Date.now() });
+      persist(); flush();
+      if (!(S.sync || {}).run) pollSync();
+      toast('Йде синхронізація з банком. Рішення збережу автоматично, щойно вона завершиться.', null, null, 5200);
+    } else if (e.code === 'net') {
+      keep = true;
+      if (isOffline(e)) {
+        S.queue.push({ id: 'b' + Date.now().toString(36), action: 'batch', payload: { items: send }, marks: keys, mark: keys[0],
+          label: plural(keys.length, 'рішення', 'рішення', 'рішень') + ' Вхідних', state: 'pending', sendAt: Date.now() + 5000, created: Date.now() });
+        persist(); toast('Немає мережі — рішення в черзі, надішлю сам.', null, null, 5200);
+      } else { toast('Таблиця відповідає довше, ніж зазвичай. Перевіряю, чи рішення збережено…', null, null, 5200); verifyBatch(items, 0); }
+    } else {
+      items.forEach(x => patchRows('inbox', 'Ключ', x.key, { 'Категорія / дія': x.was }));
+      toast(e.message || 'Рішення не збережено.', null, null, 5200);
+      refresh(true);
+    }
+  } finally {
+    BATCH.sending = false;
+    if (!keep) keys.forEach(k => S.pending && S.pending.delete(k));
+    S.keepScroll = true; render();
+    if (BATCH.items.size) BATCH.t = setTimeout(sendBatch, 800);
+  }
+}
+/** Відповідь таблиці по кожному рядку: проведено — рядок зникає з Вхідних одразу; ні — показуємо причину. */
+function applyBatchResult(res, items, quiet) {
+  const bad = [];
+  for (const r of res) {
+    if (S.pending) S.pending.delete(r.key);
+    const it = (items || []).find(x => x.key === r.key) || {};
+    if (!r.ok) { patchRows('inbox', 'Ключ', r.key, { 'Категорія / дія': it.was || '' }); bad.push(r.msg); continue; }
+    if (/^Імпортовано|^Пропущено/.test(r.status || '')) patchRows('inbox', 'Ключ', r.key, null, true);
+    else if (r.status) patchRows('inbox', 'Ключ', r.key, { 'Статус': r.status, 'Коментар': r.msg || '' });
+  }
+  if (bad.length && !quiet) setTimeout(() => toast('Не збережено: ' + bad.join(' '), null, null, 7000), 4300);
+}
+async function verifyBatch(items, n) {
+  await new Promise(r => setTimeout(r, n ? 40000 : 20000));
+  if (!S.hk) return;
+  await refresh(true);
+  const left = items.filter(x => savedState('inbox', x) === false);
+  if (!left.length) { items.forEach(x => S.pending && S.pending.delete(x.key)); S.keepScroll = true; render(); toast('Рішення збережено.'); return; }
+  if (n < 1) return verifyBatch(left, n + 1);
+  left.forEach(x => S.pending && S.pending.delete(x.key));
+  S.keepScroll = true; render();
+  toast('Частину рішень не збережено (' + left.length + ').', 'Повторити', () => { left.forEach(x => BATCH.items.set(x.key, x)); sendBatch(); }, 8000);
+}
 
 /* ---------- Екран ---------- */
 function renderOps() {
@@ -292,7 +410,7 @@ function openInboxItem(r) {
   }
   async function save() {
     if (!st.choice) return;
-    saveBg('inbox', { key: r['Ключ'], fp: r['Відбиток'], choice: st.choice }, r['Ключ']);
+    decideInbox(r, st.choice);
   }
   paint();
 }

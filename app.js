@@ -4,12 +4,14 @@
  */
 'use strict';
 
-const APP = { version: '1.7.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.8.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 /* ---------- Дрібниці ---------- */
 const $ = (s, r = document) => r.querySelector(s);
+// Порожні частини (null/false) ніколи не показуються текстом «null» — ні в h(), ні в append/replaceChildren.
+(() => { for (const m of ['append', 'prepend', 'replaceChildren']) { const f = Element.prototype[m]; Element.prototype[m] = function (...a) { return f.apply(this, a.filter(x => x != null && x !== false)); }; } })();
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -223,21 +225,36 @@ async function savePrefs() { if (!S.demo) await DB.set('prefs', S.prefs); }
 
 /* ---------- API ---------- */
 class ApiError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+/* М4.1: кожен запит лишає слід (дія, час, причина збою) — «Більше → Стан → Зв’язок».
+ * Таймаут (таблиця думає довго) і відсутність мережі — різні речі: «без зв’язку» лише для другого. */
+function diagPush(o) {
+  S.diag = (S.diag || []).concat([Object.assign({ at: Date.now() }, o)]).slice(-40);
+  if (!S.demo) DB.set('diag', S.diag).catch(() => {});
+}
 async function post(url, body, ms) {
-  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms || APP.timeoutMs);
+  const ctl = new AbortController(), lim = ms || APP.timeoutMs, tm = setTimeout(() => ctl.abort(), lim), t0 = Date.now();
+  let kind = '';
   try {
     const r = await fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       credentials: 'omit', cache: 'no-store', redirect: 'follow', referrerPolicy: 'no-referrer', signal: ctl.signal });
-    if (!r.ok) throw new ApiError('net', 'Сервер не відповів (' + r.status + ').');
-    let j; try { j = await r.json(); } catch (_) { throw new ApiError('net', 'Сервер повернув не те, що треба. Спробуй пізніше.'); }
-    if (!j.ok) throw new ApiError(j.code || 'server', j.msg || 'Помилка сервера.');
+    if (!r.ok) { kind = 'http ' + r.status; throw new ApiError('net', 'Сервер Google не відповів (' + r.status + '). Спробую ще.'); }
+    let j; try { j = await r.json(); } catch (_) { kind = 'parse'; throw new ApiError('net', 'Сервер повернув не те, що треба. Спробуй пізніше.'); }
+    if (!j.ok) { kind = j.code || 'server'; throw new ApiError(j.code || 'server', j.msg || 'Помилка сервера.'); }
+    diagPush({ a: body.a, ms: Date.now() - t0, srv: j.srv || 0, ok: 1 });
     return j;
   } catch (e) {
-    if (e instanceof ApiError) throw e;
-    throw new ApiError('net', 'Немає зв’язку з таблицею.');
+    if (!(e instanceof ApiError)) {
+      kind = e && e.name === 'AbortError' ? 'timeout' : navigator.onLine === false ? 'offline' : 'fetch';
+      e = new ApiError('net', kind === 'timeout' ? 'Таблиця не відповіла за ' + Math.round(lim / 1000) + ' с.' : 'Немає зв’язку з таблицею.');
+    }
+    e.kind = kind || e.code;
+    diagPush({ a: body.a, ms: Date.now() - t0, kind: e.kind });
+    throw e;
   } finally { clearTimeout(tm); }
 }
-const SLOW_ACTIONS = new Set(['inbox', 'split', 'tx', 'goal', 'cash']);
+/** Мережа справді недоступна (а не таблиця думає довше за звичайне). */
+const isOffline = e => e && e.code === 'net' && (e.kind === 'offline' || e.kind === 'fetch');
+const SLOW_ACTIONS = new Set(['inbox', 'split', 'tx', 'goal', 'cash', 'batch', 'acct', 'recon']);
 async function api(action, payload) {
   if (S.demo) return demoApi(action, payload);
   const t = Date.now(), n = b64u(rand(16)), p = JSON.stringify(payload || {});
@@ -247,7 +264,29 @@ async function api(action, payload) {
   const ms = action === 'snap' || action === 'period' ? 60000 : SLOW_ACTIONS.has(action) ? 75000 : APP.timeoutMs;
   const j = await post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s }, ms);
   if (j.sync) setSync(j.sync);
+  // М4.1: версія даних таблиці. Змінилась (запис з іншого місця, цикл банку) — тихо підтягуємо свіжий знімок.
+  if (j.dv) {
+    if (action === 'snap') S.dv = j.dv;
+    else if (S.dv && j.dv !== S.dv && action === 'state' && !S.busy) setTimeout(() => refresh(false), 50);
+  }
+  S.slow = false;
   return j;
+}
+/* Фонове оновлення: раз на хвилину, поки застосунок на екрані, дешевий запит state порівнює версію даних. */
+let watchT = 0;
+function watch() {
+  clearTimeout(watchT);
+  watchT = setTimeout(async () => {
+    if (!S.demo && S.hk && !document.hidden && !S.busy && !(S.sync || {}).run) { try { await api('state', {}); } catch (_) {} }
+    watch();
+  }, 60000);
+}
+async function wake() {
+  if (S.demo || !S.hk) return;
+  // Давно не оновлювались — повний знімок; інакше спершу перевіряємо версію (секунда замість побудови знімка).
+  if (!S.dv || Date.now() - S.fetchedAt > 30 * 60 * 1000) return refresh(false);
+  try { await api('state', {}); } catch (e) { if (e.code === 'auth') return lockOut('Телефон відключено в таблиці. Підключи його знову.'); }
+  flush(); if (typeof sendBatch === 'function') sendBatch();
 }
 
 /* ---------- Стан синхронізації з банком ----------
@@ -299,7 +338,7 @@ async function refresh(force) {
     if (j.snap && j.snap.contract !== APP.contract) throw new ApiError('contract', 'Потрібне оновлення застосунку: змінився формат даних.');
     applySnap(j); await persist();
   } catch (e) {
-    S.offline = e.code === 'net';
+    S.offline = isOffline(e); S.slow = e.code === 'net' && !S.offline;
     if (e.code === 'auth') { S.busy = false; return lockOut('Телефон відключено в таблиці. Підключи його знову.'); }
     if (e.code === 'contract') S.stale = e.message;
     if (e.code !== 'net' && e.code !== 'busy') toast(e.message);
@@ -365,16 +404,17 @@ async function flush() {
       try {
         const j = await api(q.action, q.payload);
         S.queue = S.queue.filter(x => x.id !== q.id);
-        if (q.mark && S.pending) S.pending.delete(q.mark);
+        if (S.pending) (q.marks || [q.mark]).forEach(m => m && S.pending.delete(m));
+        if (q.action === 'batch' && typeof applyBatchResult === 'function') applyBatchResult(j.items || [], q.payload.items || [], true);
         applySnap(j);
         toast(j.msg || 'Записано в таблицю.');
       } catch (e) {
-        if (e.code === 'net') { S.offline = true; break; }
+        if (e.code === 'net') { S.offline = isOffline(e); if (!S.offline) { q.sendAt = Date.now() + 45000; flushTimer = setTimeout(flush, 46000); } break; }
         if (e.code === 'auth') { await persist(); return lockOut('Телефон відключено в таблиці. Підключи його знову.'); }
         if (e.code === 'busy' || e.code === 'replay') { q.sendAt = Date.now() + 60000; flushTimer = setTimeout(flush, 61000); break; }
         if (e.code === 'clock' || e.code === 'contract' || e.code === 'server') { toast(e.message); break; }
         q.state = 'error'; q.error = e.message;
-        if (q.mark && S.pending) S.pending.delete(q.mark);
+        if (S.pending) (q.marks || [q.mark]).forEach(m => m && S.pending.delete(m));
       }
     }
   } finally { flushing = false; await persist(); render(); }
@@ -465,13 +505,13 @@ function attachPull(root) {
 function topBar() {
   const n = NOW(), sync = n.sync || {}, d = new Date();
   const ddmm = String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
-  const st = S.offline ? 'без зв’язку' : sync.t ? 'оновлено ' + (sync.t.slice(0, 5) === ddmm ? sync.t.slice(7) : sync.t) : '';
+  const st = S.offline ? 'без зв’язку' : S.slow ? 'таблиця відповідає повільно' : sync.t ? 'оновлено ' + (sync.t.slice(0, 5) === ddmm ? sync.t.slice(7) : sync.t) : '';
   const sy = !S.offline && syncText(S.sync);
   return h('header', { class: 'top' },
     h('div', { class: 'date' }, cap(new Intl.DateTimeFormat('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' }).format(d)),
       sy ? h('button', { class: 'syncing', onclick: explainSync, 'aria-live': 'polite', 'aria-label': sy }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
         (S.sync || {}).left ? 'банк · ще ' + S.sync.left + ' рах.' : 'синхронізація з банком')
-        : st ? h('span', { class: S.offline ? 'warn' : lvlOf(sync.l) === 'bad' ? 'bad' : '', text: ' · ' + st }) : null),
+        : st ? h('span', { class: S.offline || S.slow ? 'warn' : lvlOf(sync.l) === 'bad' ? 'bad' : '', text: ' · ' + st }) : null),
     h('div', { class: 'right' }, h('button', { class: 'round', 'aria-label': S.prefs.hide ? 'Показати суми' : 'Сховати суми', 'aria-pressed': String(S.prefs.hide),
       onclick: () => { S.prefs.hide = !S.prefs.hide; savePrefs(); S.keepScroll = true; render(); } }, icon(S.prefs.hide ? 'eyeOff' : 'eye', 20))));
 }
@@ -527,6 +567,9 @@ function renderHome() {
   if (pend.length) scr.append(alertEl('info', S.offline ? 'Немає зв’язку — ' + plural(pend.length, 'запис', 'записи', 'записів') + ' у черзі, надішлеться сам.'
     : (S.sync || {}).run ? 'Йде синхронізація з банком — ' + plural(pend.length, 'зміна', 'зміни', 'змін') + ' збережеться автоматично після неї.'
     : 'Надсилається ' + plural(pend.length, 'запис', 'записи', 'записів') + '…'));
+
+  // М4.1: новий рахунок з банку без призначення — без нього подушка й «поточні кошти» рахуються неточно.
+  for (const a of (S.snap.acctTodo || []).filter(a => !isPending('acct:' + a.key))) scr.append(acctPurposeCard(a));
 
   // Головний блок: бюджет місяця, темп, гроші зараз і на кінець (home.js)
   scr.append(budgetHero(cur));
@@ -715,6 +758,8 @@ function insights() {
   // Стан даних
   if ((n.sync || {}).l === 'Погано') add('bad', 'sync', 'Банк давно не синхронізувався', 'Останнє оновлення — ' + (n.sync.t || '—') + '. Перевір Mono_Log у таблиці: поки синхронізації немає, цифри неповні.', 'останнє — ' + (n.sync.t || '—'));
   if (num((n.errors || {}).v) > 0) add('bad', 'alert', 'Помилки в журналі: ' + n.errors.v, 'Рядки з помилками не враховуються правильно. Відкрий «Операції» в таблиці й виправ позначені рядки.', 'виправ у таблиці');
+  for (const x of ((S.snap.recon || {}).issues || []).filter(x => x.lvl !== 'info').slice(0, 2))
+    add(x.lvl === 'bad' ? 'bad' : 'warn', 'alert', 'Звірка Monobank' + (x.acc ? ' · ' + accShort(x.acc) : ''), x.text + ' Перевірено ' + (S.snap.recon.at || '') + '.', x.text.split('.')[0]);
   if (num((n.inbox || {}).v) > 0) add('warn', 'tray', plural(n.inbox.v, 'операція чекає', 'операції чекають', 'операцій чекають') + ' рішення', 'Поки банківські операції не розібрані, план-факт неповний.', 'розбери Вхідні', 'inbox');
   // Місяць
   const over = items.filter(r => r['Статус'] === 'перевитрата').sort((a, b) => (num(b['Факт']) - num(b['План'])) - (num(a['Факт']) - num(a['План'])));
@@ -804,7 +849,8 @@ function renderMore() {
     kv('Курси НБУ', 'USD ' + (isNum((n.fx_usd || {}).v) ? NF2.format(n.fx_usd.v) : '—') + ' · EUR ' + (isNum((n.fx_eur || {}).v) ? NF2.format(n.fx_eur.v) : '—')),
     kv('Інфляція (ІСЦ)', 'до ' + ((n.cpi_to || {}).t || '—')),
     kv('Помилок у журналі', String((n.errors || {}).v ?? '—'), num((n.errors || {}).v) > 0 ? 'bad' : ''),
-    kv('Дані на телефоні', S.fetchedAt ? new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(S.fetchedAt) : '—')));
+    kv('Дані на телефоні', S.fetchedAt ? new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(S.fetchedAt) : '—'),
+    diagRow(), serverRow()));
   const nameIn = h('input', { class: 'mini', value: S.prefs.name || '', placeholder: 'напр., Денисе', maxlength: '30', 'aria-label': 'Як до тебе звертатися',
     onchange: e => { S.prefs.name = e.target.value.trim(); savePrefs(); } });
   const themes = h('div', { class: 'themes', role: 'group', 'aria-label': 'Вигляд' }, [['system', 'Системний'], ['light', 'Світлий'], ['dark', 'Темний']].map(([k, t]) =>
@@ -1067,12 +1113,13 @@ async function unlock(err, auto) {
     document.documentElement.classList.remove('ongate');
     if (S.snap) render(); else $('#app').replaceChildren(h('main', { class: 'screen' }, h('p', { class: 'sub2', text: 'Завантажую дані…' })));
     if (location.hash === '#add' && S.snap) { history.replaceState(null, '', location.pathname); openAdd(); }
-    refresh(false);
+    try { S.diag = (await DB.get('diag')) || []; } catch (_) { S.diag = []; }
+    refresh(false); watch();
   } catch (e) {
     if (err && !(auto && e.name === 'NotAllowedError')) err.textContent = e.name === 'NotAllowedError' ? 'Face ID скасовано.' : (e.message || 'Не вдалося відкрити.');
   } finally { S.unlocking = false; }
 }
-function lock() { clearTimeout(S.pollT); S.sync = null; S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; S.memo = {}; closeSheet(); renderLock(); }
+function lock() { clearTimeout(S.pollT); clearTimeout(watchT); S.sync = null; S.key = null; S.hk = null; S.snap = null; S.queue = []; S.periods = {}; S.memo = {}; closeSheet(); renderLock(); }
 function applyTheme() {
   const t = S.prefs.theme || 'system', root = document.documentElement;
   if (t === 'system') delete root.dataset.theme; else root.dataset.theme = t;
@@ -1085,9 +1132,11 @@ document.addEventListener('visibilitychange', () => {
   if (S.demo) return;
   if (document.hidden) { S.hiddenAt = Date.now(); persist(); return; }
   if (S.hk && S.hiddenAt && Date.now() - S.hiddenAt > APP.lockAfterMs) { lock(); return autoUnlock($('.gate .err')); }
-  if (S.hk) refresh(false);
+  if (S.hk) wake();
   else if ($('.gate .bottom.lock')) autoUnlock($('.gate .err'));
 });
+// Не тримаємо зібрані рішення, коли застосунок згортають — надсилаємо одразу.
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.hk && typeof sendBatch === 'function') sendBatch(); });
 window.addEventListener('online', () => { if (S.hk) flush(); });
 window.addEventListener('hashchange', () => { if (location.hash === '#add' && S.snap && S.hk) { history.replaceState(null, '', location.pathname); openAdd(); } });
 
@@ -1177,3 +1226,53 @@ async function startDemo(q) {
   if (!dev) return renderPair();
   autoUnlock(renderLock());
 })();
+
+
+/* ---------- М4.1: призначення нового рахунку ---------- */
+const PURPOSES = [['Поточні кошти', 'Поточні', 'на щоденні витрати'], ['Цільові накопичення', 'Цільові', 'на покупки й цілі'], ['Довгострокові заощадження', 'Заощадження', 'подушка й довгострокові']];
+function acctPurposeCard(a) {
+  const amount = a.cur && a.cur !== 'UAH' && isNum(a.bal) ? NF2.format(a.bal) + ' ' + a.cur : isNum(a.uah) ? money(a.uah, { dec: true }) : '';
+  return h('section', { class: 'card acctnew' },
+    h('div', { class: 'tipshort' }, h('span', { class: 'ico warn' }, icon('coins', 18)),
+      h('span', { class: 't' }, h('b', { text: 'Новий рахунок: обери призначення' }), h('small', { text: [a.title, amount].filter(Boolean).join(' · ') }))),
+    h('div', { class: 'chips' }, PURPOSES.map(([v, t, why]) => h('button', { class: 'chip', title: why, onclick: () => {
+      S.pending = S.pending || new Set(); S.pending.add('acct:' + a.key);
+      S.snap.acctTodo = (S.snap.acctTodo || []).filter(x => x.key !== a.key);
+      saveBg('acct', { key: a.key, purpose: v }, 'acct:' + a.key, '«' + a.title + '» — ' + t.toLowerCase() + '.');
+    } }, t))),
+    h('p', { class: 'muted small', text: 'Від призначення залежать поточні кошти, подушка й рекомендації відкладати.' }));
+}
+
+/* ---------- М4.1: діагностика зв’язку ---------- */
+function diagStats() {
+  const d = (S.diag || []).filter(x => Date.now() - x.at < 24 * 3600 * 1000);
+  const ok = d.filter(x => x.ok), ms = ok.map(x => x.ms).sort((a, b) => a - b);
+  return { n: d.length, ok: ok.length, timeout: d.filter(x => x.kind === 'timeout').length, net: d.filter(x => x.kind === 'offline' || x.kind === 'fetch' || /^http/.test(x.kind || '')).length,
+    busy: d.filter(x => x.kind === 'busy').length, med: ms.length ? ms[Math.floor(ms.length / 2)] : 0, d };
+}
+function diagRow() {
+  const s = diagStats();
+  const txt = !s.n ? 'запитів ще не було' : s.ok === s.n ? 'усе гаразд · типово ' + sec(s.med)
+    : [s.timeout ? 'довгих відповідей ' + s.timeout : '', s.net ? 'без мережі ' + s.net : '', s.busy ? 'зайнято ' + s.busy : ''].filter(Boolean).join(' · ');
+  return h('button', { class: 'row', onclick: openDiag }, h('span', { class: 't' }, h('b', { text: 'Зв’язок за добу' }), h('small', { text: txt })), icon('chev', 16, 'chev'));
+}
+function serverRow() {
+  const hk = S.snap.hooks || {}, api = S.snap.api || '—';
+  const bad = S.snap.hooks && !(hk.roundup && hk.migrate && hk.errors);
+  return h('div', { class: 'kv' }, h('span', { text: 'Скрипт таблиці' }), h('span', { class: bad ? 'warn' : '', text: api + (bad ? ' · розширення неактивні' : S.snap.buildMs ? ' · знімок ' + sec(S.snap.buildMs) : '') }));
+}
+const DIAG_NAME = { snap: 'дані', state: 'перевірка', batch: 'рішення Вхідних', inbox: 'рішення', split: 'розподіл', tx: 'зміна операції', goal: 'ціль', cash: 'готівка', period: 'період', acct: 'рахунок', sync: 'синхр. з банком' };
+const DIAG_KIND = { timeout: 'таблиця не встигла відповісти', offline: 'телефон без мережі', fetch: 'запит не дійшов (мережа)', busy: 'таблиця зайнята синхронізацією', parse: 'збій відповіді Google' };
+const sec = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' с';
+function openDiag() {
+  const s = diagStats(), tf = new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' });
+  const hk = S.snap.hooks;
+  sheet(b => b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Зв’язок' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })),
+    h('div', { class: 'sbody' },
+      h('p', { class: 'muted small', text: 'Довга відповідь — таблиця перераховує формули (Google іноді думає 20–60 с); «без мережі» — проблема з інтернетом телефона. Записи не губляться: що не надіслалось, лишається в черзі.' }),
+      hk && !(hk.roundup && hk.migrate && hk.errors) ? noteEl('warn', 'Розширення скрипта неактивні: у редакторі Apps Script файл Mobile.gs має стояти нижче за основний файл скрипта (⋮ → «Перемістити вниз»), потім нова версія розгортання.') : null,
+      h('div', { class: 'card2 list' }, s.d.slice().reverse().slice(0, 25).map(x => h('div', { class: 'row tight' },
+        h('span', { class: 't' }, h('b', { text: (DIAG_NAME[x.a] || x.a || '—') }), h('small', { text: tf.format(x.at) + (x.ok ? '' : ' · ' + (DIAG_KIND[x.kind] || x.kind || 'помилка')) })),
+        h('span', { class: 'r ' + (x.ok ? '' : x.kind === 'timeout' || x.kind === 'busy' ? 'warn' : 'bad'), text: sec(x.ms) + (x.srv ? ' · сервер ' + sec(x.srv) : '') })))),
+      h('button', { class: 'btn soft', onclick: async () => { closeSheet(); toast('Звіряю Monobank…', null, null, 30000); try { const j = await api('recon', {}); toast(((j.recon || {}).issues || []).length ? 'Звірку виконано — є зауваження в «Порадах».' : 'Звірка: розбіжностей немає.'); refresh(true); } catch (e) { toast(e.message); } } }, icon('sync', 18), 'Звірити Monobank зараз'))), { full: true, label: 'Зв’язок' });
+}

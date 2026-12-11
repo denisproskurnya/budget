@@ -541,3 +541,11 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 .r.bad{color:var(--clay-ink)}.r.good{color:var(--sage-ink)}
 .clh b{white-space:nowrap}
 .rhint{margin:6px 0 0;line-height:1.4}
+
+/* М4.1: новий рахунок без призначення */
+.card.acctnew { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
+.card.acctnew .chips, .card.acctnew p { padding: 0 14px; }
+.card.acctnew .tipshort .t { display: flex; flex-direction: column; gap: 2px; }
+.card.acctnew .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.card.acctnew p { margin: 0; }
+.card.acctnew .chips { margin: 0; }

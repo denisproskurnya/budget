@@ -87,7 +87,7 @@ function recCard(r) {
     h('div', { class: 'fsum' }, moneyEl(money(r.left))),
     h('div', { class: 'rlines' }, r.lines.map(x => h('div', { class: 'rl' }, h('span', { class: 't' }, h('b', { text: x.to || 'рахунок заощаджень' }), h('small', { text: x.why })),
       h('b', { class: 'r' }, moneyEl(curMoney(x.amt, x.cur)))))),
-    r.hint ? h('p', { class: 'muted small rhint', text: r.hint }) : null,
+    ...(r.hint ? [h('p', { class: 'muted small rhint', text: r.hint })] : []),
     h('button', { class: 'act', onclick: () => explainRec(r) }, 'Як порахували', icon('chev', 14)));
   return card;
 }
