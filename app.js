@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.9.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.9.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -1282,7 +1282,7 @@ function diagRow() {
 }
 function serverRow() {
   const hk = S.snap.hooks || {}, api = S.snap.api || '—';
-  const bad = S.snap.hooks && !(hk.roundup && hk.migrate && hk.errors);
+  const bad = S.snap.hooks && !(hk.roundup && hk.migrate && hk.errors && hk.pair !== false);
   return h('div', { class: 'kv' }, h('span', { text: 'Скрипт таблиці' }), h('span', { class: bad ? 'warn' : '', text: api + (bad ? ' · розширення неактивні' : S.snap.buildMs ? ' · знімок ' + sec(S.snap.buildMs) : '') }));
 }
 const DIAG_NAME = { snap: 'дані', state: 'перевірка', batch: 'рішення Вхідних', inbox: 'рішення', split: 'розподіл', tx: 'зміна операції', goal: 'ціль', cash: 'готівка', period: 'період', acct: 'рахунок', sync: 'синхр. з банком' };
@@ -1294,7 +1294,7 @@ function openDiag() {
   sheet(b => b.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Зв’язок' }), h('button', { class: 'sbtn', onclick: closeSheet, text: 'Готово' })),
     h('div', { class: 'sbody' },
       h('p', { class: 'muted small', text: 'Довга відповідь — таблиця перераховує формули (Google іноді думає 20–60 с); «без мережі» — проблема з інтернетом телефона. Записи не губляться: що не надіслалось, лишається в черзі.' }),
-      hk && !(hk.roundup && hk.migrate && hk.errors) ? noteEl('warn', 'Розширення скрипта неактивні: у редакторі Apps Script файл Mobile.gs має стояти нижче за основний файл скрипта (⋮ → «Перемістити вниз»), потім нова версія розгортання.') : null,
+      hk && !(hk.roundup && hk.migrate && hk.errors && hk.pair !== false) ? noteEl('warn', 'Розширення скрипта неактивні: у редакторі Apps Script файл Mobile.gs має стояти нижче за основний файл скрипта (⋮ → «Перемістити вниз»), потім нова версія розгортання.') : null,
       h('div', { class: 'card2 list' }, s.d.slice().reverse().slice(0, 25).map(x => h('div', { class: 'row tight' },
         h('span', { class: 't' }, h('b', { text: (DIAG_NAME[x.a] || x.a || '—') }), h('small', { text: tf.format(x.at) + (x.ok ? '' : ' · ' + (DIAG_KIND[x.kind] || x.kind || 'помилка')) })),
         h('span', { class: 'r ' + (x.ok ? '' : x.kind === 'timeout' || x.kind === 'busy' ? 'warn' : 'bad'), text: sec(x.ms) + (x.srv ? ' · сервер ' + sec(x.srv) : '') })))),

@@ -376,7 +376,7 @@ function catChipEl(name, on, fn, extra) {
 function openInboxItem(r) {
   const amt = num(r['Сума']), type = amt < 0 ? 'Витрата' : 'Дохід', hold = r['Hold'] === true, dr = drafts()[r['Ключ']];
   const st = { choice: r['Категорія / дія'] && r['Категорія / дія'] !== 'Розділити витрату' ? r['Категорія / дія'] : (r['Підказка'] || '') };
-  const actions = (S.snap.actions || []).filter(a => amt < 0 || !/^Переказ між/.test(a));
+  const actions = (S.snap.actions || []).slice();   // М4.2.1: «Переказ між рахунками Mono» — і для вхідної частини (+)
   const box = sheet(b => {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Закрити' }), h('h2', { text: hold ? 'Hold' : 'Операція' }), h('span')));
     const body = h('div', { class: 'sbody' });
