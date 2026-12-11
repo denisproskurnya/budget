@@ -135,7 +135,7 @@ function savedState(action, p) {
   }
   return null;
 }
-const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі', acct: 'призначення рахунку' };
+const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі', acct: 'призначення рахунку', cashacc: 'новий рахунок готівки', exchange: 'обмін валюти' };
 const isPending = k => !!((S.pending && S.pending.has(String(k))) || (S.queue || []).some(q => q.state === 'pending' && (q.mark === String(k) || (q.marks || []).includes(String(k)))));
 
 /* ---------- М4.1: локальні зміни знімка — результат видно одразу, повний знімок приходить у фоні ---------- */

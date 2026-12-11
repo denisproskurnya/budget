@@ -559,3 +559,6 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 .buyrow:empty { display: none; }
 .buyrow .chips { margin-bottom: 6px; }
 .card.fund .fmove { width: 100%; margin-top: 12px; justify-content: center; gap: 8px; }
+/* М4.3: вибір у полі */
+.field select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font: inherit; color: inherit; width: 100%; padding: 0; }
+.field select:focus { outline: none; }
