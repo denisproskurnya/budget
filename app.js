@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.12.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.12.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -57,6 +57,7 @@ const ICONS = {
   gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z"/>',
   snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+  swap: '<path d="M4 8h14M14.5 4.5L18 8l-3.5 3.5"/><path d="M20 16H6M9.5 12.5L6 16l3.5 3.5"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/>'
 };
 function icon(name, size = 22, cls = '') {
@@ -922,8 +923,8 @@ function openAdd() {
   const f = { kind: 'expense', refund: false, amount: '', cat: '', acc: (S.prefs.lastAcc && accs.find(a => a.name === S.prefs.lastAcc)) ? S.prefs.lastAcc : accs[0].name, date: todayIso(), comment: '' };
   const box = sheet(b => {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Скасувати' }), h('h2', { text: 'Нова операція' }), h('span')));
-    b.append(h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Тип' },
-      h('button', { role: 'tab', 'data-k': 'expense', text: 'Витрата' }), h('button', { role: 'tab', 'data-k': 'income', text: 'Дохід' }), h('button', { role: 'tab', 'data-k': 'fx', text: 'Обмін' })));
+    b.append(h('div', { class: 'seg fx3', role: 'tablist', 'aria-label': 'Тип' },
+      h('button', { role: 'tab', 'data-k': 'expense', text: 'Витрата' }), h('button', { role: 'tab', 'data-k': 'income', text: 'Дохід' }), h('button', { role: 'tab', 'data-k': 'fx', class: 'fxb', 'aria-label': 'Обмін валюти', title: 'Обмін валюти' }, icon('swap', 20))));
     b.append(h('div', { class: 'amount', 'aria-live': 'polite' }, h('span', { class: 'num n' }), h('span', { class: 'caret', 'aria-hidden': 'true' }), h('span', { class: 'cur', text: '₴' })));
     b.append(h('div', { class: 'chips mid meta' }));
     b.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }));

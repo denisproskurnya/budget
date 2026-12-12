@@ -516,6 +516,10 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 
 /* М4 · Цілі 2.0 */
 .seg.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg.fx3{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 22%}
+.seg.fx3 .fxb{display:grid;place-items:center;position:relative}
+.seg.fx3 .fxb::before{content:"";position:absolute;left:-2px;top:9px;bottom:9px;width:1px;background:var(--line,rgba(0,0,0,.1))}
+.seg.fx3 button[aria-selected="true"]+.fxb::before{opacity:0}
 .two .seg{height:52px;border-radius:16px;padding:4px}.two .seg button{border-radius:12px}
 .card.rec{margin-top:12px;padding:16px}
 .rec .cap{font-size:12px;letter-spacing:.06em;color:var(--ink2);font-weight:600}
