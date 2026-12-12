@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.12.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.12.2', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -925,7 +925,7 @@ function openAdd() {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Скасувати' }), h('h2', { text: 'Нова операція' }), h('span')));
     b.append(h('div', { class: 'seg fx3', role: 'tablist', 'aria-label': 'Тип' },
       h('button', { role: 'tab', 'data-k': 'expense', text: 'Витрата' }), h('button', { role: 'tab', 'data-k': 'income', text: 'Дохід' }), h('button', { role: 'tab', 'data-k': 'fx', class: 'fxb', 'aria-label': 'Обмін валюти', title: 'Обмін валюти' }, icon('swap', 20))));
-    b.append(h('div', { class: 'amount', 'aria-live': 'polite' }, h('span', { class: 'num n' }), h('span', { class: 'caret', 'aria-hidden': 'true' }), h('span', { class: 'cur', text: '₴' })));
+    b.append(h('div', { class: 'amount', 'aria-live': 'polite' }, h('span'), h('span', { class: 'num n' }), h('span', { class: 'tail' }, h('span', { class: 'caret', 'aria-hidden': 'true' }), h('span', { class: 'cur', text: '₴' }))));
     b.append(h('div', { class: 'chips mid meta' }));
     b.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }));
     b.append(h('label', { class: 'field' }, h('input', { type: 'text', maxlength: '500', placeholder: 'Коментар, якщо треба', 'aria-label': 'Коментар', enterkeyhint: 'done',
