@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.12.3', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.12.4', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -232,8 +232,16 @@ function diagPush(o) {
   S.diag = (S.diag || []).concat([Object.assign({ at: Date.now() }, o)]).slice(-40);
   if (!S.demo) DB.set('diag', S.diag).catch(() => {});
 }
+/* iOS заморожує згорнутий застосунок разом із таймерами: запит, початий перед блокуванням, «висить» десятки хвилин
+ * і тримає чергу. Після повернення обриваємо такі запити за годинником і одразу повторюємо. */
+const INFLIGHT = new Set();
+function abortStale() {
+  const now = Date.now();
+  for (const f of INFLIGHT) if (now - f.t0 > f.lim) { f.sus = true; f.ctl.abort(); }
+}
 async function post(url, body, ms) {
   const ctl = new AbortController(), lim = ms || APP.timeoutMs, tm = setTimeout(() => ctl.abort(), lim), t0 = Date.now();
+  const flight = { ctl, t0, lim, sus: false }; INFLIGHT.add(flight);
   let kind = '';
   try {
     const r = await fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -245,13 +253,14 @@ async function post(url, body, ms) {
     return j;
   } catch (e) {
     if (!(e instanceof ApiError)) {
-      kind = e && e.name === 'AbortError' ? 'timeout' : navigator.onLine === false ? 'offline' : 'fetch';
-      e = new ApiError('net', kind === 'timeout' ? 'Таблиця не відповіла за ' + Math.round(lim / 1000) + ' с.' : 'Немає зв’язку з таблицею.');
+      kind = e && e.name === 'AbortError' ? (flight.sus || Date.now() - t0 > lim + 15000 ? 'suspended' : 'timeout') : navigator.onLine === false ? 'offline' : 'fetch';
+      e = new ApiError('net', kind === 'suspended' ? 'Застосунок був згорнутий — надсилаю ще раз.'
+        : kind === 'timeout' ? 'Таблиця не відповіла за ' + Math.round(lim / 1000) + ' с.' : 'Немає зв’язку з таблицею.');
     }
     e.kind = kind || e.code;
     diagPush({ a: body.a, ms: Date.now() - t0, kind: e.kind });
     throw e;
-  } finally { clearTimeout(tm); }
+  } finally { clearTimeout(tm); INFLIGHT.delete(flight); }
 }
 /** Мережа справді недоступна (а не таблиця думає довше за звичайне). */
 const isOffline = e => e && e.code === 'net' && (e.kind === 'offline' || e.kind === 'fetch');
@@ -340,7 +349,8 @@ async function refresh(force) {
     if (j.snap && j.snap.contract !== APP.contract) throw new ApiError('contract', 'Потрібне оновлення застосунку: змінився формат даних.');
     applySnap(j); await persist();
   } catch (e) {
-    S.offline = isOffline(e); S.slow = e.code === 'net' && !S.offline;
+    S.offline = isOffline(e); S.slow = e.code === 'net' && !S.offline && e.kind !== 'suspended';
+    if (e.kind === 'suspended') setTimeout(() => refresh(false), 300);
     if (e.code === 'auth') { S.busy = false; return lockOut('Телефон відключено в таблиці. Підключи його знову.'); }
     if (e.code === 'contract') S.stale = e.message;
     if (e.code !== 'net' && e.code !== 'busy') toast(e.message);
@@ -424,8 +434,9 @@ async function flush() {
         if (e.code === 'net') {
           S.offline = isOffline(e);
           if (!S.offline) {
-            q.sendAt = Date.now() + 45000; flushTimer = setTimeout(flush, 46000);
-            if (q.action === 'cash') setTimeout(() => refresh(false), 3000);   // перевірити, чи запис уже дійшов
+            const quick = e.kind === 'suspended';
+            q.sendAt = Date.now() + (quick ? 1500 : 45000); flushTimer = setTimeout(flush, quick ? 1600 : 46000);
+            if (q.action === 'cash') setTimeout(() => refresh(false), quick ? 500 : 3000);   // перевірити, чи запис уже дійшов
           }
           break;
         }
@@ -1188,6 +1199,7 @@ async function lockOut(msg) { await DB.clear(); S.key = null; S.hk = null; S.sna
 document.addEventListener('visibilitychange', () => {
   if (S.demo) return;
   if (document.hidden) { S.hiddenAt = Date.now(); persist(); return; }
+  abortStale();
   if (S.hk && S.hiddenAt && Date.now() - S.hiddenAt > APP.lockAfterMs) { lock(); return autoUnlock($('.gate .err')); }
   if (S.hk) wake();
   else if ($('.gate .bottom.lock')) autoUnlock($('.gate .err'));
@@ -1195,6 +1207,7 @@ document.addEventListener('visibilitychange', () => {
 // Не тримаємо зібрані рішення, коли застосунок згортають — надсилаємо одразу.
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.hk && typeof sendBatch === 'function') sendBatch(); });
 window.addEventListener('online', () => { if (S.hk) flush(); });
+window.addEventListener('pageshow', () => abortStale());
 window.addEventListener('hashchange', () => { if (location.hash === '#add' && S.snap && S.hk) { history.replaceState(null, '', location.pathname); openAdd(); } });
 
 /* ---------- Оновлення застосунку ---------- */
@@ -1320,7 +1333,7 @@ function serverRow() {
   return h('div', { class: 'kv' }, h('span', { text: 'Скрипт таблиці' }), h('span', { class: bad ? 'warn' : '', text: api + (bad ? ' · розширення неактивні' : S.snap.buildMs ? ' · знімок ' + sec(S.snap.buildMs) : '') }));
 }
 const DIAG_NAME = { snap: 'дані', state: 'перевірка', batch: 'рішення Вхідних', inbox: 'рішення', split: 'розподіл', tx: 'зміна операції', goal: 'ціль', cash: 'готівка', period: 'період', acct: 'рахунок', sync: 'синхр. з банком' };
-const DIAG_KIND = { timeout: 'таблиця не встигла відповісти', offline: 'телефон без мережі', fetch: 'запит не дійшов (мережа)', busy: 'таблиця зайнята синхронізацією', parse: 'збій відповіді Google' };
+const DIAG_KIND = { suspended: 'застосунок був згорнутий', timeout: 'таблиця не встигла відповісти', offline: 'телефон без мережі', fetch: 'запит не дійшов (мережа)', busy: 'таблиця зайнята синхронізацією', parse: 'збій відповіді Google' };
 const sec = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' с';
 function openDiag() {
   const s = diagStats(), tf = new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' });
@@ -1331,7 +1344,7 @@ function openDiag() {
       hk && !(hk.roundup && hk.migrate && hk.errors && hk.pair !== false) ? noteEl('warn', 'Розширення скрипта неактивні: у редакторі Apps Script файл Mobile.gs має стояти нижче за основний файл скрипта (⋮ → «Перемістити вниз»), потім нова версія розгортання.') : null,
       h('div', { class: 'card2 list' }, s.d.slice().reverse().slice(0, 25).map(x => h('div', { class: 'row tight' },
         h('span', { class: 't' }, h('b', { text: (DIAG_NAME[x.a] || x.a || '—') }), h('small', { text: tf.format(x.at) + (x.ok ? '' : ' · ' + (DIAG_KIND[x.kind] || x.kind || 'помилка')) })),
-        h('span', { class: 'r ' + (x.ok ? '' : x.kind === 'timeout' || x.kind === 'busy' ? 'warn' : 'bad'), text: sec(x.ms) + (x.srv ? ' · сервер ' + sec(x.srv) : '') })))),
+        h('span', { class: 'r ' + (x.ok ? '' : x.kind === 'timeout' || x.kind === 'busy' || x.kind === 'suspended' ? 'warn' : 'bad'), text: sec(x.ms) + (x.srv ? ' · сервер ' + sec(x.srv) : '') })))),
       h('button', { class: 'btn soft', onclick: async () => { closeSheet(); toast('Звіряю Monobank…', null, null, 30000); try { const j = await api('recon', {}); toast(((j.recon || {}).issues || []).length ? 'Звірку виконано — є зауваження в «Порадах».' : 'Звірка: розбіжностей немає.'); refresh(true); } catch (e) { toast(e.message); } } }, icon('sync', 18), 'Звірити Monobank зараз'))), { full: true, label: 'Зв’язок' });
 }
 
