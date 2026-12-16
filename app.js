@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.12.2', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.12.3', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -328,6 +328,7 @@ function applySnap(j) {
   if (j.snap) {
     S.snap = j.snap; S.ver = j.ver || ''; S.stale = '';
     for (const k of Object.keys(S.periods)) if (S.periods[k].current) delete S.periods[k];
+    if (dropLanded()) toast('Запис уже в таблиці.');
   }
   S.fetchedAt = Date.now(); S.offline = false;
 }
@@ -392,9 +393,19 @@ function periodList() {
 
 /* ---------- Черга записів ---------- */
 let flushTimer = 0, flushing = false;
+/* Готівковий запис міг дійти, а відповідь — ні (таблиця довго будує знімок). Ключ запису є в «Ід» журналу
+ * (CASH:<op>), тож якщо він уже в знімку — прибираємо з черги, а не надсилаємо знову. */
+function dropLanded() {
+  if (!S.snap || !S.queue.length) return 0;
+  const ids = new Set(T('recent').map(r => String(r['Ід'] || '')));
+  const before = S.queue.length;
+  S.queue = S.queue.filter(q => !(q.action === 'cash' && q.state === 'pending' && ids.has('CASH:' + (q.payload || {}).op)));
+  return before - S.queue.length;
+}
 async function flush() {
   if (flushing || (!S.hk && !S.demo)) return;
   clearTimeout(flushTimer);
+  if (dropLanded()) { persist(); render(); }
   const now = Date.now(), ready = S.queue.filter(q => q.state === 'pending' && q.sendAt <= now);
   const wait = S.queue.filter(q => q.state === 'pending' && q.sendAt > now);
   if (wait.length) flushTimer = setTimeout(flush, Math.max(200, Math.min(...wait.map(q => q.sendAt)) - now + 50));
@@ -410,7 +421,14 @@ async function flush() {
         applySnap(j);
         toast(j.msg || 'Записано в таблицю.');
       } catch (e) {
-        if (e.code === 'net') { S.offline = isOffline(e); if (!S.offline) { q.sendAt = Date.now() + 45000; flushTimer = setTimeout(flush, 46000); } break; }
+        if (e.code === 'net') {
+          S.offline = isOffline(e);
+          if (!S.offline) {
+            q.sendAt = Date.now() + 45000; flushTimer = setTimeout(flush, 46000);
+            if (q.action === 'cash') setTimeout(() => refresh(false), 3000);   // перевірити, чи запис уже дійшов
+          }
+          break;
+        }
         if (e.code === 'auth') { await persist(); return lockOut('Телефон відключено в таблиці. Підключи його знову.'); }
         if (e.code === 'busy' || e.code === 'replay') { q.sendAt = Date.now() + 60000; flushTimer = setTimeout(flush, 61000); break; }
         if (e.code === 'clock' || e.code === 'contract' || e.code === 'server') { toast(e.message); break; }
