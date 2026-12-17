@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.12.4', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.13.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -265,6 +265,11 @@ async function post(url, body, ms) {
 /** Мережа справді недоступна (а не таблиця думає довше за звичайне). */
 const isOffline = e => e && e.code === 'net' && (e.kind === 'offline' || e.kind === 'fetch');
 const SLOW_ACTIONS = new Set(['inbox', 'split', 'tx', 'goal', 'cash', 'batch', 'acct', 'recon', 'cashacc', 'exchange']);
+/* М6.2: таблиця збирає знімок у фоні. Після запису телефон не приймає знімок, зібраний раніше за запис
+ * (щоб не «відкотити» щойно зроблене на екрані), і частіше питає версію, доки не прийде свіжий. */
+const WRITE_ACTIONS = new Set(['inbox', 'split', 'tx', 'goal', 'cash', 'batch', 'acct', 'cashacc', 'exchange', 'recon']);
+const SNAP_WAIT_MS = 4 * 60 * 1000;
+function snapWaiting() { return !!S.waitUntil && Date.now() < S.waitUntil; }
 async function api(action, payload) {
   if (S.demo) return demoApi(action, payload);
   const t = Date.now(), n = b64u(rand(16)), p = JSON.stringify(payload || {});
@@ -274,6 +279,7 @@ async function api(action, payload) {
   const ms = action === 'snap' || action === 'period' || action === 'catstat' ? 60000 : SLOW_ACTIONS.has(action) ? 75000 : APP.timeoutMs;
   const j = await post(S.dev.api, { v: 1, d: S.dev.id, t, n, a: action, p, s }, ms);
   if (j.sync) setSync(j.sync);
+  if (WRITE_ACTIONS.has(action) && j.at) { S.wroteAt = Math.max(S.wroteAt || 0, j.at); S.waitUntil = Date.now() + SNAP_WAIT_MS; watch(); }
   // М4.1: версія даних таблиці. Змінилась (запис з іншого місця, цикл банку) — тихо підтягуємо свіжий знімок.
   if (j.dv) {
     if (action === 'snap') S.dv = j.dv;
@@ -289,7 +295,7 @@ function watch() {
   watchT = setTimeout(async () => {
     if (!S.demo && S.hk && !document.hidden && !S.busy && !(S.sync || {}).run) { try { await api('state', {}); } catch (_) {} }
     watch();
-  }, 60000);
+  }, snapWaiting() ? 20000 : 60000);
 }
 async function wake() {
   if (S.demo || !S.hk) return;
@@ -334,6 +340,10 @@ function explainSync() {
     '. Зміни, зроблені в цей час, збережуться автоматично після нього.', null, null, 7000);
 }
 function applySnap(j) {
+  if (j.pending) S.waitUntil = Math.max(S.waitUntil || 0, Date.now() + SNAP_WAIT_MS);
+  // Знімок, зібраний раніше за наш останній запис, не показуємо — на екрані вже є новіше (оптимістичні зміни).
+  if (j.snap && j.built && S.wroteAt && j.built < S.wroteAt && snapWaiting()) { S.fetchedAt = Date.now(); S.offline = false; watch(); return; }
+  if (j.snap && j.built && (!S.wroteAt || j.built >= S.wroteAt) && !j.pending) S.waitUntil = 0;
   if (j.snap) {
     S.snap = j.snap; S.ver = j.ver || ''; S.stale = '';
     for (const k of Object.keys(S.periods)) if (S.periods[k].current) delete S.periods[k];
@@ -539,7 +549,7 @@ function attachPull(root) {
 function topBar() {
   const n = NOW(), sync = n.sync || {}, d = new Date();
   const ddmm = String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
-  const st = S.offline ? 'без зв’язку' : S.slow ? 'таблиця відповідає повільно' : sync.t ? 'оновлено ' + (sync.t.slice(0, 5) === ddmm ? sync.t.slice(7) : sync.t) : '';
+  const st = S.offline ? 'без зв’язку' : S.slow ? 'таблиця відповідає повільно' : snapWaiting() ? 'дані оновлюються' : sync.t ? 'оновлено ' + (sync.t.slice(0, 5) === ddmm ? sync.t.slice(7) : sync.t) : '';
   const sy = !S.offline && syncText(S.sync);
   return h('header', { class: 'top' },
     h('div', { class: 'date' }, cap(new Intl.DateTimeFormat('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' }).format(d)),

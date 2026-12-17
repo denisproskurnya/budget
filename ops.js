@@ -100,7 +100,7 @@ function saveBg(action, payload, mark, okMsg) {
 }
 /** Після «довгої» відповіді: оновлюємо дані й дивимось, чи зміна вже видна; дві спроби — через 20 і 60 с. */
 async function verifySaved(action, payload, mark, okMsg, n) {
-  await new Promise(r => setTimeout(r, n ? 40000 : 20000));
+  await new Promise(r => setTimeout(r, n ? 90000 : 60000));
   if (!S.hk) return;
   await refresh(true);
   const v = savedState(action, payload);
@@ -244,7 +244,7 @@ function applyBatchResult(res, items, quiet) {
   if (bad.length && !quiet) setTimeout(() => toast('Не збережено: ' + bad.join(' '), null, null, 7000), 4300);
 }
 async function verifyBatch(items, n) {
-  await new Promise(r => setTimeout(r, n ? 40000 : 20000));
+  await new Promise(r => setTimeout(r, n ? 90000 : 60000));
   if (!S.hk) return;
   await refresh(true);
   const left = items.filter(x => savedState('inbox', x) === false);
