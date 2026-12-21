@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.13.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.13.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -929,7 +929,7 @@ function renderMore() {
     kv('Помилок у журналі', String((n.errors || {}).v ?? '—'), num((n.errors || {}).v) > 0 ? 'bad' : ''),
     kv('Дані на телефоні', S.fetchedAt ? new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(S.fetchedAt) : '—'),
     diagRow(), serverRow()));
-  const nameIn = h('input', { class: 'mini', value: S.prefs.name || '', placeholder: 'напр., Денисе', maxlength: '30', 'aria-label': 'Як до тебе звертатися',
+  const nameIn = h('input', { class: 'mini', value: S.prefs.name || '', placeholder: 'напр., Сашко', maxlength: '30', 'aria-label': 'Як до тебе звертатися',
     onchange: e => { S.prefs.name = e.target.value.trim(); savePrefs(); } });
   const themes = h('div', { class: 'themes', role: 'group', 'aria-label': 'Вигляд' }, [['system', 'Системний'], ['light', 'Світлий'], ['dark', 'Темний']].map(([k, t]) =>
     h('button', { 'aria-pressed': String((S.prefs.theme || 'system') === k), onclick: () => { S.prefs.theme = k; applyTheme(); savePrefs(); render(); }, text: t })));
@@ -942,7 +942,7 @@ function renderMore() {
       h('button', { class: 'switch', role: 'switch', 'aria-checked': String(!!S.prefs.hideByDefault), 'aria-label': 'Ховати суми під час відкриття',
         onclick: e => { S.prefs.hideByDefault = !S.prefs.hideByDefault; e.currentTarget.setAttribute('aria-checked', String(S.prefs.hideByDefault)); savePrefs(); } }))));
   scr.append(...sec('Цей телефон',
-    kv('Назва', d.name || '—'), kv('Підключено', d.paired ? new Date(d.paired).toLocaleDateString('uk-UA') : '—'),
+    kv('Назва', d.name || '—'), kv('Ідентифікатор', d.id ? String(d.id).slice(0, 4) : '—'), kv('Підключено', d.paired ? new Date(d.paired).toLocaleDateString('uk-UA') : '—'),
     kv('Захист', d.mode === 'prf' ? 'Face ID + шифрування' : 'Face ID'), kv('Версія', APP.version + ' · дані ' + APP.contract),
     h('button', { class: 'row danger', onclick: wipeAsk }, h('span', { class: 't' }, h('b', { text: 'Стерти дані на телефоні' })))));
   return scr;
@@ -1256,7 +1256,7 @@ async function startDemo(q) {
   S.demo = true; document.documentElement.classList.add('demo');
   document.body.prepend(h('div', { class: 'statusbar', 'aria-hidden': 'true' }, h('b', { text: '9:41' }), h('i'), h('span', { text: '100 %' })));
   S.snap = await (await fetch('demo/snapshot.json')).json();
-  S.dev = { name: 'iPhone Дениса', paired: Date.now(), mode: 'prf' }; S.fetchedAt = Date.now(); S.prefs.name = 'Денисе';
+  S.dev = { id: 'a1b2c3d4-0000-4000-8000-000000000000', name: 'iPhone', paired: Date.now(), mode: 'prf' }; S.fetchedAt = Date.now(); S.prefs.name = 'Сашко';
   const v = q.get('demo');
   if (v === 'pair') return renderPair();
   if (v === 'lock') return renderLock();
