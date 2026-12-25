@@ -68,41 +68,66 @@ function leatherTop() {
   return box;
 }
 
-/** Графік темпу: шкала в тис. ₴, дні, підписи плану, факту й прогнозу просто на лініях. */
+/** Ширина тексту в одиницях графіка — справжнім шрифтом пристрою. */
+const textW = (() => {
+  let c = null, f = '';
+  return (t, size, weight = 700) => {
+    if (!c) { c = document.createElement('canvas').getContext('2d'); f = getComputedStyle(document.documentElement).getPropertyValue('--sans').trim() || 'sans-serif'; }
+    c.font = weight + ' ' + size + 'px ' + f;
+    return c.measureText(t).width;
+  };
+})();
+
+/** Графік темпу: шкала в тис. ₴, дні. Числа не перекриваються за побудовою: план — на своїй лінії, прогноз — праворуч від своєї точки,
+ *  у колонці шкали (поділка під ним не малюється), факт — у найвільнішому місці біля точки. «Око» ховає всі суми. */
 function paceChart(o) {
-  const W = 340, H = 150, L = 4, R = 48, T = 16, B = 22, iw = W - L - R, ih = H - T - B;
-  const fact = o.line[o.day - 1] || 0;
+  const hid = !!S.prefs.hide, NL = v => NF0.format(Math.round(v)), fact = o.line[o.day - 1] || 0;
+  const factT = NL(fact), fcT = NL(o.fc), planT = 'план' + (hid ? '' : ' ' + NL(o.plan));
+  // Останній день, прогноз збігся з фактом — друге таке саме число не потрібне.
+  const showFc = o.day < o.dim || Math.abs(o.fc - fact) >= o.plan * 0.01;
+  const W = 340, H = 150, L = 4, R = Math.max(48, showFc ? textW(fcT, 12) + 12 : 0), T = 16, B = 22, iw = W - L - R, ih = H - T - B;
   const top = Math.max(o.plan, o.fc, fact, o.prev[o.prev.length - 1] || 0) * 1.06 || 1;
   const raw = top / 3.2, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(v => v >= raw);
   const max = Math.ceil(top / step) * step;
   const X = d => L + d / o.dim * iw, Y = v => T + ih - v / max * ih, f1 = v => v.toFixed(1);
   const tl = v => !v ? '0' : v >= 1000 ? (v % 1000 ? NF1.format(v / 1000) : NF0.format(v / 1000)) + ' тис.' : NF0.format(v);
-  const pts = (arr, x0) => arr.map((v, i) => (i ? 'L' : 'M') + f1(X(Math.min(o.dim, x0 + i))) + ' ' + f1(Y(v))).join(' ');
+  const xd = X(o.day), yd = Y(fact), xe = X(o.dim), ye = Y(o.fc), yp = Y(o.plan), y0 = Y(0);
+  const act = [0].concat(o.line).map((v, i) => [X(i), Y(v)]), prev = o.prev.map((v, i) => [X(Math.min(o.dim, i + 1)), Y(v)]);
+  const ideal = [[X(0), y0], [xe, yp]], planL = [[L, yp], [xe, yp]], fcL = [[xd, yd], [xe, ye]];
+  const path = a => a.map((q, i) => (i ? 'L' : 'M') + f1(q[0]) + ' ' + f1(q[1])).join(' ');
   let g = '<defs><linearGradient id="pcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0"/><stop offset="1" class="g1"/></linearGradient></defs>';
-  for (let v = 0; v <= max + 1e-6; v += step) g += `<line x1="${L}" x2="${L + iw}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" class="gr"/><text x="${W - 2}" y="${f1(Y(v) + 4)}" class="ax e">${tl(v)}</text>`;
-  if (o.prev.length) g += `<path d="${pts(o.prev, 1)}" class="pv"/>`;
-  g += `<path d="M${X(0)} ${f1(Y(0))} L${f1(X(o.dim))} ${f1(Y(o.plan))}" class="id"/>`;
-  g += `<path d="M${L} ${f1(Y(o.plan))} H${L + iw}" class="pl"/><text x="${L + 2}" y="${f1(Y(o.plan) - 6)}" class="lb pl">план ${NF0.format(Math.round(o.plan))}</text>`;
-  const act = pts([0].concat(o.line), 0);
-  g += `<path d="${act} L${f1(X(o.day))} ${f1(Y(0))} Z" class="ar"/>`;
-  g += `<path d="M${f1(X(o.day))} ${f1(Y(fact))} L${f1(X(o.dim))} ${f1(Y(o.fc))}" class="fc"/>`;
-  g += `<path d="${act}" class="ac"/><line x1="${f1(X(o.day))}" x2="${f1(X(o.day))}" y1="${T}" y2="${T + ih}" class="gr"/>`;
-  g += `<circle cx="${f1(X(o.day))}" cy="${f1(Y(fact))}" r="5.5" class="dt"/>`;
-  const left = X(o.day) > 70;
-  g += `<text x="${f1(X(o.day) + (left ? -3 : 9))}" y="${f1(Y(fact) - 11)}" class="lb v${left ? ' e' : ''}">${NF0.format(Math.round(fact))}</text>`;
-  // Підпис прогнозу — над точкою, а якщо там лінія плану — під точкою.
-  let fy = Y(o.fc) - 9; if (Math.abs(fy - 4 - Y(o.plan)) < 12 || fy < 11) fy = Y(o.fc) + 17;
-  g += `<circle cx="${f1(X(o.dim))}" cy="${f1(Y(o.fc))}" r="4" class="fd"/><text x="${f1(X(o.dim) - 4)}" y="${f1(fy)}" class="lb f e">прогноз ${NF0.format(Math.round(o.fc))}</text>`;
+  for (let v = 0; v <= max + 1e-6; v += step) {
+    g += `<line x1="${L}" x2="${f1(xe)}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" class="gr"/>`;
+    if (!hid && (!showFc || Math.abs(Y(v) - ye) >= 14)) g += `<text x="${W - 2}" y="${f1(Y(v) + 4)}" class="ax e">${tl(v)}</text>`;
+  }
+  if (prev.length) g += `<path d="${path(prev)}" class="pv"/>`;
+  g += `<path d="${path(ideal)}" class="id"/><path d="${path(planL)}" class="pl"/><path d="${path(act)} L${f1(xd)} ${f1(y0)} Z" class="ar"/>`;
+  if (showFc) g += `<path d="${path(fcL)}" class="fc"/>`;
+  g += `<path d="${path(act)}" class="ac"/><line x1="${f1(xd)}" x2="${f1(xd)}" y1="${T}" y2="${f1(y0)}" class="gr"/>`;
+  if (showFc) g += `<circle cx="${f1(xe)}" cy="${f1(ye)}" r="4" class="fd"/>` + (hid ? '' : `<text x="${W - 2}" y="${f1(ye + 4.3)}" class="lb f e">${fcT}</text>`);
+  g += `<circle cx="${f1(xd)}" cy="${f1(yd)}" r="5.5" class="dt"/><text x="${L + 2}" y="${f1(yp - 6)}" class="lb pl">${planT}</text>`;
+  if (!hid) {
+    // Місця для факту: ліворуч над точкою, праворуч під нею, ліворуч під нею. Ціна — що число перекриє; рівні — з боку, де немає пунктиру.
+    const fw = textW(factT, 12), pw = textW(planT, 11.5, 600), xa = Math.max(xd - 3, L + fw), rise = xe > xd ? Math.max(0, yd - ye) / (xe - xd) : 0;
+    const at = (line, x) => { const i = line.findIndex((q, k) => k && q[0] >= x && line[k - 1][0] <= x); if (i < 0) return null; const [p, q] = [line[i - 1], line[i]]; return q[0] === p[0] ? q[1] : p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]); };
+    const hits = (line, x1, y) => { for (let x = x1 - fw; x <= x1; x += 3) { const v = at(line, x); if (v !== null && v > y - 11 && v < y + 2) return true; } return false; };
+    const cost = ([x1, y]) => (x1 > xe + 2 || y > y0 - 4 || (x1 - fw < L + pw + 16 && Math.abs(y - (yp - 6)) < 15) ? 100 : 0) +
+      (hits(act, x1, y) ? 8 : 0) + (hits(planL, x1, y) ? 5 : 0) + (showFc && hits(fcL, x1, y) ? 4 : 0) + (hits(ideal, x1, y) ? 3 : 0) + (prev.length && hits(prev, x1, y) ? 1 : 0);
+    const spots = [[xa, yd - 11 - Math.max(0, xa - xd) * rise], [xd + 10 + fw, yd + 13], [xd - 9, yd + 17]];
+    if (fact < o.plan * o.day / o.dim) spots.unshift(spots.splice(1, 1)[0]);
+    const [fx, fy] = spots.reduce((a, b) => cost(b) < cost(a) ? b : a);
+    g += `<text x="${f1(fx)}" y="${f1(fy)}" class="lb v e">${factT}</text>`;
+  }
   for (const d of [1, 10, 20, o.dim]) if (Math.abs(d - o.day) > 2) g += `<text x="${f1(X(d))}" y="${H - 5}" class="ax m">${d}</text>`;
-  g += `<text x="${f1(X(o.day))}" y="${H - 5}" class="ax m td">${o.day}</text>`;
+  g += `<text x="${f1(xd)}" y="${H - 5}" class="ax m td">${o.day}</text>`;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'pacechart'); svg.setAttribute('aria-hidden', 'true');
   svg.innerHTML = g;
   return h('div', { class: 'pacew' }, svg, h('div', { class: 'leg' },
     h('span', {}, h('i', { class: 'l ac' }), 'витрати'), h('span', {}, h('i', { class: 'l id' }), 'рівномірно'),
-    o.prev.length ? h('span', {}, h('i', { class: 'l pv' }), o.prevName || 'минулий місяць') : null,
-    h('span', {}, h('i', { class: 'l fc' }), 'прогноз')));
+    prev.length ? h('span', {}, h('i', { class: 'l pv' }), o.prevName || 'минулий місяць') : null,
+    showFc ? h('span', {}, h('i', { class: 'l fc' }), 'прогноз') : null));
 }
 
 function explainBudget(cur, o) {
