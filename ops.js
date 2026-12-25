@@ -46,6 +46,10 @@ async function edit(action, payload, okMsg) {
   try {
     // lite: таблиця лише підтверджує зміну, а свіжі дані підтягуємо окремим запитом — так не впираємось у час очікування.
     const j = await api(action, Object.assign({}, payload, { lite: 1 }));
+    // Скрипт до v2.6.4 сам ставив тип нового рахунку: виправляємо на обраний.
+    if (action === 'cashacc' && payload.purpose && j.purpose !== payload.purpose)
+      try { await api('acct', { key: cashBase(payload.cur) + (payload.name ? ' · ' + payload.name : ''), purpose: payload.purpose, lite: 1 }); }
+      catch (_) { j.msg = 'Рахунок додано. Перевір його тип: Головна → «Власні кошти».'; }
     if (j.snap) { applySnap(j); await persist(); } else setTimeout(() => refresh(true), 300);
     toast(j.msg || okMsg || 'Збережено.');
     return true;
@@ -54,7 +58,8 @@ async function edit(action, payload, okMsg) {
     if (e.code === 'busy') return 'busy';
     if (e.code === 'net' && !isOffline(e)) return 'slow';   // відповідь не дочекались — зміна, найімовірніше, вже в таблиці
     const old = /Невідома дія/.test(e.message || '');
-    toast(e.code === 'net' ? 'Немає зв’язку з таблицею. Спробуй, коли з’явиться інтернет.'
+    const oldCash = action === 'cashacc' && /уже існує|Валюта готівки:/.test(e.message || '') && (payload.name || payload.cur === 'UAH');
+    toast(oldCash ? 'Другий готівковий рахунок запрацює, коли додаси в таблицю новий файл скрипта.' : e.code === 'net' ? 'Немає зв’язку з таблицею. Спробуй, коли з’явиться інтернет.'
       : old ? 'Скрипт у таблиці ще старий: встав новий Mobile.gs і онови версію розгортання.' : e.message, null, null, 5200);
     if (e.code === 'stale') refresh(true);
     return false;
@@ -125,6 +130,8 @@ function savedState(action, p) {
     if (action === 'inbox') return (r['Категорія / дія'] || '') === (p.choice || '');
     return !!drafts()[p.key] || r['Категорія / дія'] === 'Розділити витрату';
   }
+  if (action === 'acct') { const a = T('accounts').find(x => x['Ключ'] === p.key); return !!a && a['Призначення'] === p.purpose; }
+  if (action === 'cashacc') { const n = cashBase(p.cur) + (p.name ? ' · ' + p.name : ''); return T('accounts').some(x => x['Ключ'] === n); }
   if (action === 'goal' && p.id) {
     const g = ((S.snap.goals || {}).buys || []).find(x => x.id === p.id);
     if (p.op === 'add') return !!g;
@@ -135,7 +142,7 @@ function savedState(action, p) {
   }
   return null;
 }
-const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі', acct: 'призначення рахунку', cashacc: 'новий рахунок готівки', exchange: 'обмін валюти' };
+const EDIT_LABEL = { inbox: 'категорія операції', tx: 'зміна операції', split: 'розподіл операції', goal: 'зміна цілі', acct: 'тип рахунку', cashacc: 'новий рахунок готівки', exchange: 'обмін валюти' };
 const isPending = k => !!((S.pending && S.pending.has(String(k))) || (S.queue || []).some(q => q.state === 'pending' && (q.mark === String(k) || (q.marks || []).includes(String(k)))));
 
 /* ---------- М4.1: локальні зміни знімка — результат видно одразу, повний знімок приходить у фоні ---------- */
@@ -163,6 +170,7 @@ function optimistic(action, p) {
       patchRows('recent', 'Рядок', p.row, f);
     }
     if (action === 'tx' && p.op === 'delete') patchRows('recent', 'Рядок', p.row, null, true);
+    if (action === 'acct' && p.key) patchRows('accounts', 'Ключ', p.key, { 'Призначення': p.purpose });
     if (action === 'split' && p.key) patchRows('inbox', 'Ключ', p.key, { 'Категорія / дія': 'Розділити витрату' });
   } catch (_) {}
 }
@@ -296,7 +304,7 @@ function inboxRowEl(r, draft) {
     h('span', { class: 'ico ' + (amt < 0 ? '' : 'good') }, icon(amt < 0 ? 'inn' : 'out', 18)),
     h('span', { class: 't' }, h('b', { text: r['Опис'] || '—' }), h('small', { text: sub }),
       choice || sug || draft ? h('small', { class: 'hintline' }, choice ? choice : draft ? 'розподіл на ' + draft.parts.length : 'підказка: ' + sug) : null),
-    h('span', { class: 'r' }, moneyEl(money(amt, { dec: true, sign: true })), tagTxt ? h('small', { class: hold || waitBank ? 'warn' : 'bad', text: tagTxt }) : null));
+    h('span', { class: 'r' }, moneyEl(moneyIn(amt, r['Валюта'], { dec: true, sign: true })), tagTxt ? h('small', { class: hold || waitBank ? 'warn' : 'bad', text: tagTxt }) : null));
   return b;
 }
 
@@ -380,7 +388,7 @@ function openInboxItem(r) {
   const box = sheet(b => {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Закрити' }), h('h2', { text: hold ? 'Hold' : 'Операція' }), h('span')));
     const body = h('div', { class: 'sbody' });
-    body.append(h('div', { class: 'opbig' }, moneyEl(money(amt, { dec: true, sign: true })), h('b', { text: r['Опис'] || '—' }),
+    body.append(h('div', { class: 'opbig' }, moneyEl(moneyIn(amt, r['Валюта'], { dec: true, sign: true })), h('b', { text: r['Опис'] || '—' }),
       h('small', { text: [fmtWhen(r['Час']), accShort(r['Рахунок']), r['MCC'] ? 'MCC ' + r['MCC'] : ''].filter(Boolean).join(' · ') }),
       r['Валюта операції'] && r['Валюта операції'] !== r['Валюта'] ? h('small', { text: 'Сума операції: ' + NF2.format(Math.abs(num(r['Сума операції']))) + ' ' + r['Валюта операції'] }) : null));
     if (hold) body.append(noteEl('warn', 'Сума попередня. Категорію чи розподіл можна задати вже зараз — після проведення все звіриться автоматично.'));
@@ -436,7 +444,7 @@ function openTxItem(r) {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Закрити' }), h('h2', { text: cash ? 'Готівка' : bank ? 'Банк' : 'Запис' }), h('span')));
     const body = h('div', { class: 'sbody' });
     const total = split ? group.reduce((a, x) => a + num(x['Сума']), 0) : sum;
-    body.append(h('div', { class: 'opbig' }, moneyEl(money((type === 'Дохід' ? 1 : -1) * total, { dec: true, sign: type === 'Дохід' })),
+    body.append(h('div', { class: 'opbig' }, moneyEl(moneyIn((type === 'Дохід' ? 1 : -1) * total, r['Валюта'], { dec: true, sign: type === 'Дохід' })),
       h('b', { text: transfer ? 'Переказ' + (r['Рахунок отримувача'] ? ' → ' + accShort(r['Рахунок отримувача']) : '') : (r['Продавець'] || r['Категорія'] || '—') }),
       h('small', { text: [fmtWhen(r['Дата']), accShort(r['Рахунок']), 'рядок ' + r['Рядок']].filter(Boolean).join(' · ') })));
     if (r['Hold'] === true) body.append(noteEl('warn', 'Hold: сума попередня. Можна змінити категорію або розділити — частини з’являться після проведення.'));
@@ -445,7 +453,7 @@ function openTxItem(r) {
         : 'Після проведення: ' + dr.parts.map(p => p.category + ' ' + showMinor(minor(p.amount))).join(', ') + '.'));
     if (split) body.append(h('div', { class: 'lbl', text: 'РОЗПОДІЛ' }), h('div', { class: 'card2 list' }, group.map(x =>
       h('div', { class: 'row tight' }, (() => { const d = h('span', { class: 'dot' }); d.style.background = catColor(x['Категорія']); return d; })(),
-        h('span', { class: 't' }, h('b', { text: x['Категорія'] })), h('span', { class: 'r' }, moneyEl(money(num(x['Сума']), { dec: true })))))));
+        h('span', { class: 't' }, h('b', { text: x['Категорія'] })), h('span', { class: 'r' }, moneyEl(moneyIn(num(x['Сума']), r['Валюта'], { dec: true })))))));
     if (canCat) body.append(h('div', { class: 'lbl', text: 'КАТЕГОРІЯ' }), h('div', { class: 'chips cats' }), h('div', { class: 'buyrow' }));
     const fm = ((G().fun || {}).moved || []).find(m => String(m.row) === String(r['Рядок']));
     if (fm && r['Категорія'] === 'Фонд задоволень') body.append(noteEl('info', 'Оплачено з фонду задоволень. Було «' + fm.orig + '».'),
@@ -494,7 +502,7 @@ function openTxItem(r) {
   }
   function del() {
     sheet(b2 => b2.append(h('div', { class: 'shead' }, h('span'), h('h2', { text: 'Видалити запис?' }), h('span')),
-      h('div', { class: 'sbody' }, h('p', { text: (r['Категорія'] || '') + ' ' + money(-sum, { dec: true }) + ', ' + fmtWhen(r['Дата']) + '. Рядок у таблиці очиститься; залишок готівки перерахується.' }),
+      h('div', { class: 'sbody' }, h('p', { text: (r['Категорія'] || '') + ' ' + moneyIn(-sum, r['Валюта'], { dec: true }) + ', ' + fmtWhen(r['Дата']) + '. Рядок у таблиці очиститься; залишок готівки перерахується.' }),
         h('div', { class: 'bottom' }, h('button', { class: 'btn danger-b', onclick: () => saveBg('tx', Object.assign({ op: 'delete' }, ref), r['Рядок'], 'Видалено.'), text: 'Видалити' }),
           h('button', { class: 'btn soft', onclick: e => e.currentTarget.closest('.sheet')._close(), text: 'Скасувати', 'data-autofocus': true })))), { label: 'Видалити', stack: true });
   }

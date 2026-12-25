@@ -119,7 +119,10 @@ function kvRow(k, v, cls) { return h('div', { class: 'kv' }, h('span', { text: k
 
 /* ---------- Розшифровки «Рік і капітал» ---------- */
 function drillFunds() {
-  const n = NOW(), acc = T('accounts').filter(a => a['Ключ'] && num(a['Екв. UAH']) !== 0);
+  const n = NOW(), all = T('accounts').filter(a => a['Ключ']), acc = all.filter(a => num(a['Екв. UAH']) !== 0), empty = all.filter(a => !acc.includes(a));
+  const rowOf = (a, sub) => h('button', { class: 'row tight' + (isPending('acct:' + a['Ключ']) ? ' pending' : ''), onclick: () => openAcctType(a) },
+    h('span', { class: 't' }, h('b', { text: a['Назва'] || a['Ключ'] }), h('small', { text: sub || [a['Вид'], a['Валюта'] !== 'UAH' ? NF2.format(num(a['Залишок'])) + ' ' + a['Валюта'] : '', a['Стан']].filter(Boolean).join(' · ') })),
+    h('span', { class: 'r' }, moneyEl(money(a['Екв. UAH']))), icon('chev', 14));
   const groups = new Map();
   for (const a of acc) { const g = a['Призначення'] || 'Інше'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a); }
   const order = ['Оперативні кошти', 'Поточні заощадження', 'Довгострокові заощадження'];
@@ -130,11 +133,13 @@ function drillFunds() {
     for (const g of keys) {
       const list = groups.get(g).sort((a, b) => num(b['Екв. UAH']) - num(a['Екв. UAH'])), sum = list.reduce((s, a) => s + num(a['Екв. UAH']), 0);
       body.append(h('div', { class: 'sec' }, h('h3', { text: g }), h('b', { class: 'small' }, moneyEl(money(sum)))),
-        h('div', { class: 'card2 list' }, list.map(a => h('div', { class: 'row tight' },
-          h('span', { class: 't' }, h('b', { text: a['Назва'] || a['Ключ'] }), h('small', { text: [a['Вид'], a['Валюта'] !== 'UAH' ? NF2.format(num(a['Залишок'])) + ' ' + a['Валюта'] : '', a['Стан']].filter(Boolean).join(' · ') })),
-          h('span', { class: 'r' }, moneyEl(money(a['Екв. UAH'])))))));
+        h('div', { class: 'card2 list' }, list.map(a => rowOf(a))));
     }
-    body.append(h('p', { class: 'muted small', text: 'Валютні рахунки — за курсом НБУ на сьогодні. Кредитний ліміт не враховано.' }));
+    if (empty.length) {
+      const btn = h('button', { class: 'chip link', onclick: () => btn.replaceWith(h('div', { class: 'sec' }, h('h3', { text: 'Порожні рахунки' })), h('div', { class: 'card2 list' }, empty.map(a => rowOf(a, a['Призначення'] || 'тип не вказано')))) }, 'Порожні рахунки · ' + empty.length);
+      body.append(btn);
+    }
+    body.append(h('p', { class: 'muted small', text: 'Торкнись рахунку, щоб змінити його тип. Валютні рахунки — за курсом НБУ на сьогодні, кредитний ліміт не враховано.' }));
     box.append(body);
   }, { full: true, label: 'Власні кошти' });
 }

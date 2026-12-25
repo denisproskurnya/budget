@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.13.1', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.14.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -107,6 +107,8 @@ function money(n, o = {}) {
   const sign = n < 0 && Math.round(a) ? '−' : (o.sign && n > 0 ? '+' : '');
   return sign + s + (o.noCur ? '' : ' ₴');
 }
+/** Сума у валюті рахунку: гривня — зі знаком ₴, решта — з кодом валюти. */
+const moneyIn = (n, cur, o = {}) => !cur || cur === 'UAH' ? money(n, o) : money(n, Object.assign({}, o, { noCur: true })) + (isNum(n) ? ' ' + cur : '');
 const pct = (x, d = 1) => isNum(x) ? (d ? NF1 : NF0).format(x * 100).replace('-', '−') + ' %' : '—';
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 const lvlOf = l => ({ 'Добре': 'good', 'Увага': 'warn', 'Погано': 'bad' })[l] || 'none';
@@ -1006,7 +1008,7 @@ function openAdd() {
     const metaRow = $('.meta', box); metaRow.replaceChildren();
     const accChip = h('span', { class: 'chip' }, icon('wallet', 16), acc().name + ' ▾');
     accChip.append(h('select', { 'aria-label': 'Рахунок', onchange: e => { if (e.target.value === '+') { openCashAcc(); e.target.value = f.acc; return; } f.acc = e.target.value; S.prefs.lastAcc = f.acc; savePrefs(); paint(); } },
-      accs.map(a => h('option', { value: a.name, selected: a.name === f.acc || null, text: a.name + ' · ' + a.cur })), h('option', { value: '+', text: '+ Готівка у валюті…' })));
+      accs.map(a => h('option', { value: a.name, selected: a.name === f.acc || null, text: a.name.includes(a.cur) ? a.name : a.name + ' · ' + a.cur })), h('option', { value: '+', text: '+ Готівковий рахунок…' })));
     const di = h('input', { type: 'date', 'aria-label': 'Дата', value: f.date, max: todayIso(), min: acc().min || null, onchange: e => { f.date = e.target.value || todayIso(); paint(); } });
     const dateTxt = f.date === todayIso() ? 'Сьогодні' : new Date(f.date + 'T12:00:00').toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
     metaRow.append(accChip, h('span', { class: 'chip' }, icon('cal', 16), dateTxt + ' ▾', di));
@@ -1054,7 +1056,7 @@ function openAdd() {
     const sign = kind === 'expense' ? '−' : '+';
     S.prefs.lastAcc = f.acc; savePrefs();
     closeSheet();
-    enqueue('cash', payload, f.cat + ' ' + sign + NF2.format(a).replace(/,00$/, '') + ' ₴');
+    enqueue('cash', payload, f.cat + ' ' + sign + NF2.format(a).replace(/,00$/, '') + ' ' + (acc().cur === 'UAH' ? '₴' : acc().cur));
   }
   box.querySelectorAll('.seg button').forEach(x => x.addEventListener('click', () => { if (x.dataset.k === 'fx') { openExchange(); return; } f.kind = x.dataset.k; f.refund = false; paint(); }));
   paint();
@@ -1310,7 +1312,7 @@ async function startDemo(q) {
 
 
 /* ---------- М4.1: призначення нового рахунку ---------- */
-const PURPOSES = [['Оперативні кошти', 'Оперативні', 'картка на щоденні витрати'], ['Поточні заощадження', 'Поточні заощадження', 'подушка, покупки — доступні за день'], ['Довгострокові заощадження', 'Довгострокові', 'ОВДП, депозити']];
+const PURPOSES = [['Оперативні кошти', 'Оперативні', 'щоденні витрати: картка, готівка'], ['Поточні заощадження', 'Поточні заощадження', 'подушка, покупки — доступні за день'], ['Довгострокові заощадження', 'Довгострокові', 'ОВДП, депозити']];
 function acctPurposeCard(a) {
   const amount = a.cur && a.cur !== 'UAH' && isNum(a.bal) ? NF2.format(a.bal) + ' ' + a.cur : isNum(a.uah) ? money(a.uah, { dec: true }) : '';
   return h('section', { class: 'card acctnew' },
@@ -1396,44 +1398,77 @@ function wrapMoney(root) {
 }
 
 
-/* ---------- М4.3: готівка у валюті й обмін ---------- */
-function openCashAcc(cur0) {
-  const f = { cur: cur0 || 'USD', amount: '0', date: todayIso() };
-  const have = new Set(((S.snap.cash || {}).accounts || []).map(a => a.cur));
+/* ---------- Тип рахунку: обирається для будь-якого рахунку ---------- */
+/** Список варіантів типу; onPick(значення). Поточний позначено. */
+function purposeList(cur, onPick) {
+  return h('div', { class: 'card2 list', role: 'radiogroup', 'aria-label': 'Тип рахунку' }, PURPOSES.map(([v, t, why]) =>
+    h('button', { class: 'row', role: 'radio', 'aria-checked': String(v === cur), onclick: () => onPick(v) },
+      h('span', { class: 't' }, h('b', { text: t }), h('small', { text: why })), h('span', { class: 'r' }, v === cur ? icon('check', 18) : null))));
+}
+function openAcctType(a) {
+  const key = a['Ключ'], now = a['Призначення'] || '', title = a['Назва'] || key;
   const box = sheet(b => {
-    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: () => box._close(), text: 'Назад' }), h('h2', { text: 'Готівка у валюті' }), h('span')));
-    const body = h('div', { class: 'sbody' });
-    body.append(h('div', { class: 'lbl', text: 'ВАЛЮТА' }), h('div', { class: 'chips curs' }),
+    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: () => box._close(), text: 'Назад' }), h('h2', { text: 'Тип рахунку' }), h('span')),
+      h('div', { class: 'sbody' },
+        h('div', { class: 'opbig small' }, moneyEl(moneyIn(num(a['Залишок']), a['Валюта'], { dec: true })), h('b', { text: title })),
+        purposeList(now, v => {
+          if (v === now) return box._close();
+          saveBg('acct', { key, purpose: v }, 'acct:' + key, '«' + title + '» — ' + PURPOSES.find(p => p[0] === v)[1].toLowerCase() + '.');
+        }),
+        h('p', { class: 'muted small', text: 'Оперативні входять у «Гроші зараз» і прогноз на кінець місяця. Поточні заощадження — це подушка й покупки. Довгострокові — друга лінія.' })));
+  }, { label: 'Тип рахунку', stack: true });
+}
+
+/* ---------- Готівкові рахунки й обмін ---------- */
+function openCashAcc(cur0) {
+  const list = (S.snap.cash || {}).accounts || [], has = c => list.some(a => a.cur === c);
+  const f = { cur: cur0 || (has('USD') && !has('EUR') ? 'EUR' : 'USD'), amount: '0', date: todayIso(), purpose: PURPOSES[0][0], name: '' };
+  const box = sheet(b => {
+    b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: () => box._close(), text: 'Назад' }), h('h2', { text: 'Готівковий рахунок' }), h('span')));
+    b.append(h('div', { class: 'sbody' }, h('div', { class: 'lbl', text: 'ВАЛЮТА' }), h('div', { class: 'chips curs' }),
+      h('div', { class: 'namebox' }, h('div', { class: 'lbl', text: 'НАЗВА' }),
+        h('label', { class: 'field' }, h('input', { type: 'text', maxlength: '40', placeholder: 'напр., Сейф', 'aria-label': 'Назва рахунку', oninput: e => { f.name = e.target.value; } })),
+        h('p', { class: 'muted small nameln' })),
+      h('div', { class: 'lbl', text: 'ТИП' }), h('div', { class: 'types' }),
       h('div', { class: 'two' },
         h('div', {}, h('div', { class: 'lbl', text: 'ЗАЛИШОК НА ДАТУ' }), h('label', { class: 'field' }, h('input', { inputmode: 'decimal', value: f.amount, 'aria-label': 'Залишок', oninput: e => { f.amount = e.target.value; } }))),
         h('div', {}, h('div', { class: 'lbl', text: 'ДАТА (КІНЕЦЬ ДНЯ)' }), h('label', { class: 'field' }, h('input', { type: 'date', value: f.date, max: todayIso(), 'aria-label': 'Дата', onchange: e => { f.date = e.target.value; } })))),
-      h('p', { class: 'muted small', text: 'Скільки готівки цієї валюти в тебе є на кінець дня. Далі залишок рахується з операцій і обмінів. Рахунок — поточні кошти (подушка).' }));
-    b.append(body, h('div', { class: 'sfoot' }, h('button', { class: 'btn go', text: 'Додати рахунок', onclick: () => {
-      if (have.has(f.cur)) return toast('Готівка ' + f.cur + ' вже є.');
-      const m = minor(f.amount || '0');
-      if (!(m >= 0)) return toast('Вкажи залишок числом (0, якщо немає).');
-      saveBg('cashacc', { cur: f.cur, date: f.date, amount: fromMinor(m) }, null, 'Готівку ' + f.cur + ' додано.');
-    } })));
-  }, { label: 'Готівка у валюті', stack: true });
-  const paint = () => $('.curs', box).replaceChildren(...['USD', 'EUR', 'PLN', 'GBP'].map(c => h('button', { class: 'chip', 'aria-pressed': String(f.cur === c), disabled: have.has(c) || null, onclick: () => { f.cur = c; paint(); } }, c + (have.has(c) ? ' · є' : ''))));
+      h('p', { class: 'muted small', text: 'Залишок — на кінець цього дня. Операції записуються з наступного дня.' })),
+      h('div', { class: 'sfoot' }, h('button', { class: 'btn go', text: 'Додати рахунок', onclick: () => {
+        const name = f.name.trim().replace(/\s+/g, ' '), second = has(f.cur);
+        if (second && !name) return toast('Дай рахунку назву: готівка ' + f.cur + ' уже є.');
+        if (second && list.some(a => a.name.toLowerCase() === (cashBase(f.cur) + ' · ' + name).toLowerCase())) return toast('Рахунок із такою назвою вже є.');
+        const m = minor(f.amount || '0');
+        if (!(m >= 0)) return toast('Вкажи залишок числом (0, якщо немає).');
+        const p = { cur: f.cur, date: f.date, amount: fromMinor(m), purpose: f.purpose };
+        if (second) p.name = name;
+        saveBg('cashacc', p, null, 'Рахунок додано.');
+      } })));
+  }, { full: true, label: 'Готівковий рахунок', stack: true });
+  const paint = () => {
+    $('.curs', box).replaceChildren(...['UAH', 'USD', 'EUR', 'PLN', 'GBP'].map(c => h('button', { class: 'chip', 'aria-pressed': String(f.cur === c), onclick: () => { f.cur = c; paint(); } }, c)));
+    $('.namebox', box).hidden = !has(f.cur);
+    $('.nameln', box).textContent = 'Готівка ' + f.cur + ' уже є, тож новому рахунку потрібна своя назва.';
+    $('.types', box).replaceChildren(purposeList(f.purpose, v => { f.purpose = v; paint(); }));
+  };
   paint();
 }
+const cashBase = cur => cur === 'UAH' ? 'Готівка' : 'Готівка ' + cur;
 function openExchange() {
   const accs = ((S.snap.cash || {}).accounts || []).filter(a => a.ready);
-  const other = accs.filter(a => a.cur !== 'UAH');
-  if (!other.length) { closeSheet(); openCashAcc(); toast('Спершу додай готівку у валюті.'); return; }
-  const uah = accs.find(a => a.cur === 'UAH');
-  const f = { from: uah ? uah.name : accs[0].name, to: other[0].name, give: '', get: '', date: todayIso() };
+  if (accs.length < 2) { closeSheet(); openCashAcc(); toast('Спершу додай другий готівковий рахунок.'); return; }
+  const from0 = accs.find(a => a.cur === 'UAH') || accs[0], to0 = accs.find(a => a.cur !== from0.cur) || accs.find(a => a !== from0);
+  const f = { from: from0.name, to: to0.name, give: '', get: '', date: todayIso() };
   const acc = n => accs.find(a => a.name === n) || accs[0];
   const box = sheet(b => {
     b.append(h('div', { class: 'shead' }, h('button', { class: 'sbtn', onclick: closeSheet, text: 'Скасувати' }), h('h2', { text: 'Обмін валюти' }), h('span')));
     const body = h('div', { class: 'sbody' });
     const sel = (k, label) => h('div', {}, h('div', { class: 'lbl', text: label }), h('label', { class: 'field' }, h('select', { 'aria-label': label, onchange: e => { f[k] = e.target.value; paint(); } },
-      accs.map(a => h('option', { value: a.name, selected: a.name === f[k] || null, text: a.name + ' · ' + a.cur })))));
+      accs.map(a => h('option', { value: a.name, selected: a.name === f[k] || null, text: a.name.includes(a.cur) ? a.name : a.name + ' · ' + a.cur })))));
     const amt = (k, label) => h('div', {}, h('div', { class: 'lbl', text: label }), h('label', { class: 'field' }, h('input', { inputmode: 'decimal', placeholder: '0', 'aria-label': label, oninput: e => { f[k] = e.target.value; paint(); } }), h('span', { class: 'muted cur-' + k })));
     body.append(h('div', { class: 'two' }, sel('from', 'ВІДДАЮ З'), sel('to', 'ОТРИМУЮ НА')), h('div', { class: 'two' }, amt('give', 'СУМА'), amt('get', 'СУМА')),
       h('div', { class: 'lbl', text: 'ДАТА' }), h('label', { class: 'field' }, h('input', { type: 'date', value: f.date, max: todayIso(), 'aria-label': 'Дата', onchange: e => { f.date = e.target.value || todayIso(); } })),
-      h('p', { class: 'muted small rateln' }), h('button', { class: 'chip link', onclick: () => openCashAcc() }, '+ Готівка в іншій валюті'));
+      h('p', { class: 'muted small rateln' }), h('button', { class: 'chip link', onclick: () => openCashAcc() }, '+ Готівковий рахунок'));
     b.append(body, h('div', { class: 'sfoot' }, h('button', { class: 'btn go', onclick: save })));
   }, { full: true, label: 'Обмін валюти' });
   function paint() {
@@ -1447,12 +1482,16 @@ function openExchange() {
       rt = 'Курс: 1 ' + base + ' = ' + NF2.format(r) + ' ' + quote + (mono[base] && quote === '₴' ? ' · Monobank продає по ' + NF2.format(mono[base]) : '');
     }
     $('.rateln', box).textContent = rt || 'Вкажи, скільки віддав і скільки отримав — курс порахується сам.';
-    const ok = a.cur !== c.cur && g1 > 0 && g2 > 0;
-    const go = $('.go', box); go.disabled = !ok; go.textContent = ok ? 'Записати обмін' : a.cur === c.cur ? 'Обери різні валюти' : 'Вкажи обидві суми';
+    // Однакова валюта — це переказ між своїми рахунками: сума одна.
+    const same = a.cur === c.cur, self = a.name === c.name;
+    $('.cur-get', box).closest('.field').parentElement.style.visibility = same ? 'hidden' : '';
+    if (same) $('.rateln', box).textContent = self ? '' : 'Переказ між своїми рахунками: на доходи й витрати не впливає.';
+    const ok = !self && g1 > 0 && (same || g2 > 0);
+    const go = $('.go', box); go.disabled = !ok; go.textContent = self ? 'Обери різні рахунки' : !ok ? (same ? 'Вкажи суму' : 'Вкажи обидві суми') : same ? 'Записати переказ' : 'Записати обмін';
   }
   function save() {
-    const a = acc(f.from), c = acc(f.to);
-    saveBg('exchange', { op: uuid(), from: a.name, to: c.name, give: fromMinor(minor(f.give)), get: fromMinor(minor(f.get)), date: f.date }, null, 'Обмін записано.');
+    const a = acc(f.from), c = acc(f.to), same = a.cur === c.cur;
+    saveBg('exchange', { op: uuid(), from: a.name, to: c.name, give: fromMinor(minor(f.give)), get: fromMinor(minor(same ? f.give : f.get)), date: f.date }, null, same ? 'Переказ записано.' : 'Обмін записано.');
   }
   paint();
 }
