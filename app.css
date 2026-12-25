@@ -447,11 +447,12 @@ html.demo .statusbar i{width:126px;height:37px;border-radius:19px;background:#00
 @media (prefers-reduced-motion:reduce){.gate.anim .wallet,.gate.anim .wallet *,.gate.anim .brand,.gate.anim .tag2,.gate.anim .body{animation:none}}
 html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 
-/* М5 · Головна картка: гладка шкіра з рівним краєм. Рельєф, світло й втиснена лінія — у зображенні (tools/leather). */
+/* М5 · Головна картка: гладка шкіра, фарба якої донизу сходить у колір картки. Рельєф, світло, лінія й перехід — у зображенні (tools/leather). */
 .hero.budget{background:var(--card);color:var(--ink);min-height:0;box-shadow:var(--shadow);
   --c-act:#8A5430;--c-plan:var(--sage-ink);--c-fc:#C0573F;--c-prev:#DDD5C8;--c-grid:#EDE7DD;--c-mut:#8E877C;
-  --l-dim:rgba(20,12,6,0);--l-sh:0 .5px 0 rgba(30,14,4,.55),0 1.5px 2px rgba(58,30,12,.34),0 7px 14px -3px rgba(58,30,12,.3)}
-.hero.budget .lth{position:absolute;left:0;right:0;top:0;height:152px;z-index:-1;background:linear-gradient(var(--l-dim),var(--l-dim)),#7B4C2E url(icons/leather.webp) 0 0/100% 100% no-repeat;box-shadow:var(--l-sh)}
+  --l-img:url(icons/leather.webp)}
+.hero.budget .lth{position:absolute;left:0;right:0;top:0;height:256px;z-index:-1;background:var(--l-img) 0 0/100% 100% no-repeat,linear-gradient(#7B4C2E 50%,var(--card) 84%);
+  -webkit-mask-image:linear-gradient(#000 92%,transparent);mask-image:linear-gradient(#000 92%,transparent)}
 .hero.budget .in{padding:24px 26px 0;color:#FFF4E6}
 .hero.budget .bh{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
 .hero.budget .bh>span:first-child{opacity:.95;text-shadow:0 1px 0 rgba(0,0,0,.25)}
@@ -459,8 +460,8 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 .hero.budget .big{margin-top:10px;font-size:46px;font-weight:700;letter-spacing:-1.6px;line-height:1;text-shadow:0 1px 0 rgba(40,20,5,.35)}
 .hero.budget .big small{font-size:24px;font-weight:600;opacity:.6;margin-left:3px;letter-spacing:0}
 .hero.budget .day{margin-top:6px;font-size:14.5px;opacity:.93}
-.hero.budget .bd{padding:42px 18px 16px}
-.hero.budget .bd.np{padding-top:38px}.hero.budget .bd.np .bal{margin-top:0;padding-top:0;border-top:0}
+.hero.budget .bd{padding:60px 18px 16px}
+.hero.budget .bd.np{padding-top:92px}.hero.budget .bd.np .bal{margin-top:0;padding-top:0;border-top:0}
 .pacechart{width:100%;height:auto;display:block;overflow:visible}
 .pacechart path,.pacechart line{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .pacechart .gr{stroke:var(--c-grid);stroke-width:1}
@@ -477,7 +478,7 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 .pacechart .ax{fill:var(--c-mut)}.pacechart .ax.m{text-anchor:middle}.pacechart .e{text-anchor:end}
 .pacechart .td{fill:var(--ink);font-weight:700}
 .pacechart .lb{font-size:11.5px;font-weight:700;paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
-.pacechart .lb.pl{fill:var(--c-plan);font-weight:600}.pacechart .lb.v{fill:var(--ink);font-size:12px}.pacechart .lb.f{fill:var(--c-act)}
+.pacechart .lb.pl{fill:var(--c-plan);font-weight:600;stroke:none}.pacechart .lb.v{fill:var(--ink);font-size:12px}.pacechart .lb.f{fill:var(--c-act);stroke:none}
 .pacechart.over .fc,.pacechart.over .fd{stroke:var(--c-fc)}.pacechart.over .lb.f{fill:var(--c-fc)}
 .pacew .leg{display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:4px;font-size:11.5px;color:var(--c-mut)}
 .pacew .leg span{display:inline-flex;align-items:center;gap:5px}
@@ -500,15 +501,13 @@ html.demo .gate .statusbar,html.demo.ongate .statusbar{color:inherit}
 :root[data-theme="dark"] .gate .tag2,:root[data-theme="dark"] .gate.lockg .body .sub2{color:#A8977F}
 :root[data-theme="dark"] .gate.studio .btn:not(.soft),:root[data-theme="dark"] .gate.studio .steps .k{background:#F3E7D7;color:#2A1C12}
 :root[data-theme="dark"] .aheadbox{--c-act:#D49A68;--c-prev:#4A463E}
-:root[data-theme="dark"] .hero.budget{--c-act:#D49A68;--c-fc:#E39A82;--c-prev:#5C574D;--c-grid:#2C2B27;--c-mut:#8F897F;
-  --l-dim:rgba(20,12,6,.2);--l-sh:0 .5px 0 rgba(0,0,0,.8),0 2px 3px rgba(0,0,0,.5),0 8px 16px -3px rgba(0,0,0,.45)}
+:root[data-theme="dark"] .hero.budget{--c-act:#D49A68;--c-fc:#E39A82;--c-prev:#5C574D;--c-grid:#2C2B27;--c-mut:#8F897F;--l-img:url(icons/leather-dark.webp)}
 @media (prefers-color-scheme:dark){
 :root:not([data-theme="light"]) .gate.studio{background:radial-gradient(120% 70% at 50% 30%,#2E251E 0%,#1B1612 60%,#120F0D 100%);color:#F4EADF}
 :root:not([data-theme="light"]) .gate .tag2,:root:not([data-theme="light"]) .gate.lockg .body .sub2{color:#A8977F}
 :root:not([data-theme="light"]) .gate.studio .btn:not(.soft),:root:not([data-theme="light"]) .gate.studio .steps .k{background:#F3E7D7;color:#2A1C12}
 :root:not([data-theme="light"]) .aheadbox{--c-act:#D49A68;--c-prev:#4A463E}
-:root:not([data-theme="light"]) .hero.budget{--c-act:#D49A68;--c-fc:#E39A82;--c-prev:#5C574D;--c-grid:#2C2B27;--c-mut:#8F897F;
-  --l-dim:rgba(20,12,6,.2);--l-sh:0 .5px 0 rgba(0,0,0,.8),0 2px 3px rgba(0,0,0,.5),0 8px 16px -3px rgba(0,0,0,.45)}}
+:root:not([data-theme="light"]) .hero.budget{--c-act:#D49A68;--c-fc:#E39A82;--c-prev:#5C574D;--c-grid:#2C2B27;--c-mut:#8F897F;--l-img:url(icons/leather-dark.webp)}}
 
 /* М5.1 · стан синхронізації в рядку статусу */
 .top .date .syncing{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding:2px 9px 2px 6px;border-radius:12px;border:0;font:inherit;font-size:13px;font-weight:600;color:var(--ink);background:var(--card2);vertical-align:1px;cursor:pointer}

@@ -1,7 +1,7 @@
 /* Бюджет · Service Worker: оболонка застосунку без мережі. Дані таблиці сюди не потрапляють. */
-const VERSION = 'budget-1.16.0';
+const VERSION = 'budget-1.16.1';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'ops.js', 'goals.js', 'home.js', 'stat.js', 'manifest.webmanifest',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/leather.webp', 'icons/wallet-back.webp', 'icons/wallet-front.webp', 'vendor/jsqr.js'];
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/leather.webp', 'icons/leather-dark.webp', 'icons/wallet-back.webp', 'icons/wallet-front.webp', 'vendor/jsqr.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)));

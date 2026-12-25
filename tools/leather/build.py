@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Шкіра застосунку: картка на Головній і гаманець заставки — з одного рельєфу й одного світла.
 
-  python3 build.py [A|B|C|D] [edge|open] [тека]     → leather.webp, wallet-back.webp, wallet-front.webp
+  python3 build.py [A|B|C|D] [patina|edge|open] [тека]     → leather.webp (і leather-dark.webp), wallet-back.webp, wallet-front.webp
 
 A — гладка без шва (стоїть у застосунку), B — зерниста, C — класична з кремовою ниткою, D — Crazy Horse.
-edge — рівний нижній край, open — шкіра без краю, під розчинення маскою CSS.
+patina — донизу фарба плавно сходить: коньяк → карамель → крем → колір картки (стоїть у застосунку; світла й темна теми);
+edge — рівний нижній край; open — шкіра без краю.
 Потрібні gcc, numpy, scipy, Pillow. Одиниця довжини — точка CSS; рахується 6 px на точку, зберігається 3 px.
 """
 import ctypes, os, subprocess, sys, tempfile
@@ -121,10 +122,32 @@ def render(d, v, sd, stitch=None, seed=1, light=None):
     L.shade(rgb, z, alb.astype(np.float32), np.clip(rough, .18, 1).astype(np.float32), spm.astype(np.float32), ao, w, h, PX, par); return rgb
 
 # ---------- Картка на Головній: 370 × 152 (або 370 × 214 без нижнього краю) ----------
-def card(k, mode='edge', W=370):
-    v = V[k]; H = 152 if mode == 'edge' else 214; full = H if mode == 'edge' else H + 80; s = v['inset']
+def card(k, mode='edge', W=370, H=None):
+    v = V[k]; H = H or (152 if mode == 'edge' else 214); full = H if mode == 'edge' else H + 80; s = v['inset']
     d = rr(W, H, 0, 0, W, full, 28, 3); sd = np.abs(rr(W, H, s, s, W - 2 * s, full - 2 * s, 28 - s, 10))
     return render(d, v, sd, None if k == 'A' else place(seam(W, full, s, 28, 10, mode == 'edge', H + 30), mode == 'edge'), 11 + ord(k))
+
+# ---------- Патина: фарба сходить донизу, а зерно, світло й втиснена лінія лишаються ----------
+def tolin(a): return np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
+def oklab(l): return np.cbrt(l @ np.array([[.4122214708, .2119034982, .0883024619], [.5363325363, .6806995451, .2817188376], [.0514459929, .1073969566, .6299787005]])) @ np.array([[.2104542553, 1.9779984951, .0259040371], [.7936177850, -2.4285922050, .7827717662], [-.0040720468, .4505937099, -.8086757660]])
+def unlab(o): return ((o @ np.array([[1, 1, 1], [.3963377774, -.1055613458, -.0894841775], [.2158037573, -.0638541728, -1.2914855480]])) ** 3) @ np.array([[4.0767416621, -1.2684380046, -.0041960863], [-3.3077115913, 2.6097574011, -.7034186147], [.2309699292, -.3413193965, 1.7076147010]])
+def smoother(x): x = np.clip(x, 0, 1); return x * x * x * (x * (6 * x - 15) + 10)
+PATINA = {   # y0..y1 — де сходить фарба; skew < 1 — довший світлий хвіст; hue, ch — тепліша й соковитіша середина, щоб не сіріла
+    'light': dict(to='#FFFFFF', y0=113, y1=236, skew=.72, ease=.42, hue=.28, ch=1.24, cg=3.2, cut=(.45, .97), dim=0),
+    'dark': dict(to='#1D1E1B', y0=112, y1=240, skew=.78, ease=.40, hue=0, ch=1, cg=1.6, cut=(.50, .97), dim=.16)}
+def patina(rgb, theme):
+    q = PATINA[theme]; A = tolin(srgb(tone(rgb))); h, w, _ = A.shape; keep = .8 if theme == 'light' else .55
+    B = np.stack([gaussian_filter(A[..., i], 24, mode='nearest') for i in range(3)], -1); R = A / np.maximum(B, 1e-4)          # B — колір, R — зерно й лінії
+    x = np.clip(((np.arange(h)[:, None] + .5) / 3 - q['y0']) / (q['y1'] - q['y0']), 0, 1) ** q['skew']
+    t = np.broadcast_to(q['ease'] * smoother(x) + (1 - q['ease']) * x * x * (3 - 2 * x), (h, w))
+    end = lin(q['to']).astype(np.float64); e = oklab(end[None, None])[0, 0]; o = oklab(B.astype(np.float64)) * np.array([1 - q['dim'] * .55, 1 - q['dim'] * .4, 1 - q['dim'] * .4])
+    l = o[..., 0] + (e[0] - o[..., 0]) * t; C = np.hypot(o[..., 1], o[..., 2]); H = np.arctan2(o[..., 2], o[..., 1])
+    if theme == 'light': c = C * (1 + (q['ch'] - 1) * np.sin(np.pi * np.clip(t * 1.15, 0, 1))) * (1 - t ** q['cg']); H = H + q['hue'] * t
+    else: c = C * (1 - t ** q['cg']) + np.hypot(e[1], e[2]) * t ** q['cg']; H = H * (1 - t ** 3) + np.arctan2(e[2], e[1]) * t ** 3
+    P = np.clip(unlab(np.stack([l, c * np.cos(H), c * np.sin(H)], -1)), 0, 1); f = smoother((t - q['cut'][0]) / (q['cut'][1] - q['cut'][0]))
+    out = P * np.power(np.clip(R, .2, 3), ((1 - (1 - keep) * t) * (1 - f))[..., None]); out = np.where(t[..., None] > .995, end, out)
+    a = srgb(out) * 255 + np.random.default_rng(3).uniform(-.5, .5, out.shape) * (t[..., None] < .9995) + .5; return np.clip(a, 0, 255).astype(np.uint8)
+def put(a, fn): Image.fromarray(a).save(fn, quality=88, method=6); print(os.path.basename(fn), a.shape[1], '×', a.shape[0], os.path.getsize(fn) // 1024, 'КБ')
 
 # ---------- Гаманець заставки: 220 × 196, координати viewBox 300 × 300 зі зсувом (40, 58) ----------
 OX, OY, WW, WH = 40, 58, 220, 196
@@ -145,7 +168,9 @@ def front(k):
     r = down(render(np.maximum(d, 0), v, sd, st, 71 + ord(k), dict(lx=30, ly=-60, lz=250))); a = down(np.clip(d * SS + .5, 0, 1)[..., None])[..., 0]; y0 = (148 - OY) * 3; return r[y0:], a[y0:]
 
 if __name__ == '__main__':
-    k = sys.argv[1] if len(sys.argv) > 1 else 'A'; mode = sys.argv[2] if len(sys.argv) > 2 else 'edge'; out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HERE, '..', '..', 'icons')
-    webp(down(card(k, mode)), os.path.join(out, 'leather.webp'))
+    k = sys.argv[1] if len(sys.argv) > 1 else 'A'; mode = sys.argv[2] if len(sys.argv) > 2 else 'patina'; out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HERE, '..', '..', 'icons')
+    if mode == 'patina':
+        r = down(card(k, 'open', H=256)); put(patina(r, 'light'), os.path.join(out, 'leather.webp')); put(patina(r, 'dark'), os.path.join(out, 'leather-dark.webp'))
+    else: webp(down(card(k, mode)), os.path.join(out, 'leather.webp'))
     r, a = back(k); webp(r, os.path.join(out, 'wallet-back.webp'), alpha=a)
     r, a = front(k); webp(r, os.path.join(out, 'wallet-front.webp'), alpha=a)
