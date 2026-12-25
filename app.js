@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const APP = { version: '1.15.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
+const APP = { version: '1.16.0', contract: 1, lockAfterMs: 15 * 60 * 1000, holdMs: 4000, timeoutMs: 25000, periodTtl: 30 * 60 * 1000 };
 const API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -67,31 +67,23 @@ function icon(name, size = 22, cls = '') {
   s.innerHTML = ICONS[name] || '';
   return s;
 }
-/** Шкіряний гаманець з іконки — «студійний» предмет для заставки. Текстура — icons/grain.png (без живих SVG-фільтрів). */
+/** Гаманець заставки. Шкіра — готові зображення з тим самим рельєфом і світлом, що й на картці Головної (tools/leather);
+ *  картки — вектор, щоб виїжджали з кишені. Заливка під зображеннями — на мить, поки вони розпаковуються. */
 function wallet() {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('class', 'wallet'); s.setAttribute('viewBox', '0 0 300 300'); s.setAttribute('aria-hidden', 'true');
-  const st = d => `<path d="${d}" class="st0" transform="translate(0 .8)"/><path d="${d}" class="st1"/>`;
-  const pocket = 'M40 150 H104 C122 150 124 186 150 186 C176 186 178 150 196 150 H260 V224 A30 30 0 0 1 230 254 H70 A30 30 0 0 1 40 224 Z';
   const card = (c, y, extra = '') => `<g class="cd ${c}"><rect x="66" y="${y}" width="168" height="110" rx="14" class="f ${c}"/><rect x="66" y="${y}" width="168" height="110" rx="14" fill="url(#wcs)"/>${extra}</g>`;
   s.innerHTML = `<defs>
-<pattern id="wgr" patternUnits="userSpaceOnUse" width="128" height="128"><image href="icons/grain.png" width="128" height="128"/></pattern>
-<linearGradient id="wbk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9A6438"/><stop offset="1" stop-color="#6E4325"/></linearGradient>
-<linearGradient id="wfr" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#A06A3D"/><stop offset=".55" stop-color="#7C4C29"/><stop offset="1" stop-color="#5A361C"/></linearGradient>
 <linearGradient id="wcs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".25" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<linearGradient id="wsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFE9C9" stop-opacity="0"/><stop offset=".5" stop-color="#FFE9C9" stop-opacity=".28"/><stop offset="1" stop-color="#FFE9C9" stop-opacity="0"/></linearGradient>
+<linearGradient id="wsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFE9C9" stop-opacity="0"/><stop offset=".5" stop-color="#FFE9C9" stop-opacity=".22"/><stop offset="1" stop-color="#FFE9C9" stop-opacity="0"/></linearGradient>
 <linearGradient id="wcast" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A160A" stop-opacity="0"/><stop offset="1" stop-color="#2A160A" stop-opacity=".2"/></linearGradient>
 <radialGradient id="wgnd"><stop offset="0" stop-color="#3A2414" stop-opacity=".42"/><stop offset="1" stop-color="#3A2414" stop-opacity="0"/></radialGradient>
 <clipPath id="wclip"><rect x="40" y="58" width="220" height="196" rx="30"/></clipPath></defs>
 <ellipse cx="150" cy="262" rx="132" ry="20" fill="url(#wgnd)"/>
-<rect x="40" y="58" width="220" height="196" rx="30" fill="url(#wbk)"/><rect x="40" y="58" width="220" height="196" rx="30" fill="url(#wgr)"/>
-<rect x="41" y="59" width="218" height="194" rx="29" class="eg0"/><rect x="42.5" y="60.5" width="215" height="191" rx="27.5" class="eg1"/>
-${st('M72 70 H228 A20 20 0 0 1 248 90 V222 A20 20 0 0 1 228 242 H72 A20 20 0 0 1 52 222 V90 A20 20 0 0 1 72 70 Z')}
+<rect x="41" y="59" width="218" height="194" rx="29" fill="#7D4E30"/><image href="icons/wallet-back.webp" x="40" y="58" width="220" height="196"/>
 <g clip-path="url(#wclip)">${card('c1', 84)}${card('c2', 104)}${card('c3', 124, '<text x="82" y="146" class="cur">₴</text>')}
-<path d="M40 142 H104 C122 142 124 178 150 178 C176 178 178 142 196 142 H260 V150 H196 C178 150 176 186 150 186 C124 186 122 150 104 150 H40 Z" fill="url(#wcast)"/></g>
-<path d="${pocket}" fill="url(#wfr)"/><path d="${pocket}" fill="url(#wgr)"/>
-<path d="M40 150 H104 C122 150 124 186 150 186 C176 186 178 150 196 150 H260" class="eg2"/>
-${st('M54 162 H101 C118 162 122 198 150 198 C178 198 182 162 199 162 H246')}
+<path d="M66 142 H104 C122 142 124 178 150 178 C176 178 178 142 196 142 H234 V150 H196 C178 150 176 186 150 186 C124 186 122 150 104 150 H66 Z" fill="url(#wcast)"/></g>
+<path d="M41 151 H104 C121 151 123 187 150 187 C177 187 179 151 196 151 H259 V224 A29 29 0 0 1 230 253 H70 A29 29 0 0 1 41 224 Z" fill="#74472B"/><image href="icons/wallet-front.webp" x="40" y="148" width="220" height="106"/>
 <g clip-path="url(#wclip)"><rect class="sweep" x="0" y="40" width="90" height="240" fill="url(#wsw)" transform="skewX(-18)"/></g>`;
   return s;
 }

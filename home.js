@@ -32,7 +32,7 @@ function budgetHero(cur) {
   const prevRaw = cumulative(dailyExpenses(pm.y, pm.m), pdim);
   const ideal = plan * timeShare, lvl = fact <= ideal * 1.02 ? 'good' : fact <= ideal * 1.12 ? 'warn' : 'bad';
 
-  const hero = h('section', { class: 'hero budget', 'aria-label': 'Бюджет місяця' }, leatherTop());
+  const hero = h('section', { class: 'hero budget', 'aria-label': 'Бюджет місяця' }, h('div', { class: 'lth', 'aria-hidden': 'true' }));
   const head = h('div', { class: 'bh' }, h('span', { text: 'Бюджет ' + MONTHS_GEN[m - 1] }), h('span', { class: 'dd', text: 'день ' + day + ' з ' + dim }));
   const big = plan > 0
     ? [h('div', { class: 'big n' }, moneyEl(money(Math.abs(left), { noCur: true })), h('small', { text: '₴' })),
@@ -52,21 +52,6 @@ function budgetHero(cur) {
   return hero;
 }
 const MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
-
-/** Шкіра з заставки, що «розчиняється» в картку. Шов малюється під фактичну ширину. */
-function leatherTop() {
-  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('class', 'stitch'); svg.setAttribute('aria-hidden', 'true');
-  const box = h('div', { class: 'lth', 'aria-hidden': 'true' }, svg);
-  const draw = () => {
-    const w = box.clientWidth, ht = box.clientHeight; if (!w) return;
-    const d = `M12 ${ht - 30} V30 Q12 12 30 12 H${w - 30} Q${w - 12} 12 ${w - 12} 30 V${ht - 30}`;
-    svg.setAttribute('viewBox', `0 0 ${w} ${ht}`);
-    svg.innerHTML = `<path d="${d}" class="st0" transform="translate(0 .8)"/><path d="${d}" class="st1"/>`;
-  };
-  if ('ResizeObserver' in window) new ResizeObserver(draw).observe(box); else requestAnimationFrame(draw);
-  return box;
-}
 
 /** Ширина тексту в одиницях графіка — справжнім шрифтом пристрою. */
 const textW = (() => {
